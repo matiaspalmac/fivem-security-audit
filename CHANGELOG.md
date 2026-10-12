@@ -82,6 +82,11 @@ listed under Fixed.
   convar tampering via SetConvar* as `system.console` M.6b, unrestricted StopResource, remote
   scripts/CDNs in NUI (polyfill.io family), unsandboxed server C#, txAdmin recipes as code M.14e.
 - Fixtures for funcref injection and a billboard IP grabber.
+- Threat model states that resources are not isolated from each other on the server (cross-resource
+  file reads, exports, events, SetConvar, StopResource). Secrets in resource files are readable by
+  every resource; `add_convar_permission` is the only per-resource secret control.
+- Command shadowing (duplicate command names, first registered handler wins) and secrets passed as
+  command arguments.
 - Fixtures for 1.11, 1.25, 1.26, NaN money and M.16, with hardened counterparts; `evals/evals.json`.
 
 ## [1.2.2] — 2026-09-04

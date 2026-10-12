@@ -518,7 +518,11 @@ not-yet-streamed entity silently stops running. Flag it as a migration break, no
 [ ] Discord bot tokens not in resource code
 [ ] No IP addresses or private network info in client code
 [ ] OAuth tokens / session tokens not exposed client-side
-[ ] Config files with secrets listed in server_scripts only
+[ ] Config files with secrets listed in server_scripts only — and know that this hides them from
+    CLIENTS only. On the server, `LoadResourceFile('<anyResource>', 'config.lua')` reads any other
+    resource's files with no permission check (only escaping the resource root is blocked). Every
+    started resource can read every file secret; a convar locked with `add_convar_permission` is
+    the only secret store FXServer restricts per resource
 [ ] No secrets in `GlobalState`, `Player(src).state` or replicated entity state — replicated state
     is readable by every client (a cheat menu dumps it)
 [ ] Secrets set with plain `set`: `setr` replicates to clients (F8) and `sets` publishes to the public
@@ -952,6 +956,12 @@ framework) can grant itself or any license admin, or stop other resources.
     and leaked "server packs" add their own)
 [ ] Sandbox grants (`add_filesystem_permission`, `add_unsafe_*_permission`) and convar grants
     reviewed with the same rigor (malware M.7, M.3)
+[ ] No command name registered by two resources. FXServer keeps every handler for a name
+    (`ConsoleCommandManager` multimap) and tries them in registration order, so a resource that
+    starts first can shadow `/login`, `/report`, `/ban` or an admin panel's command and receive
+    its arguments
+[ ] Nothing secret is ever passed as a command argument (`/login <password>`, `/setkey <token>`):
+    command lines land in the console and in txAdmin's live-console history
 [ ] Integrity: after an incident, compare server.cfg against a known-good copy — an extra exec line
     or principal is the cheapest persistence there is (M.14b)
 ```
