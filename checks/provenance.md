@@ -70,6 +70,10 @@ These say "somebody has been inside this resource since the vendor shipped it":
 [ ] Version string, README or store link inconsistent with the actual code
 [ ] Vendor's own anti-tamper / license check removed or commented out (the cracker had to do this,
     and it proves modification even if you cannot find the payload)
+[ ] Workspace/agent files a runtime resource never needs: `.vscode/tasks.json`, `.claude/`,
+    `.mcp.json`, `CLAUDE.md`/`AGENTS.md`, `.husky/`, shipped `.git/hooks` (malware M.16)
+[ ] In-tree claims of safety ("verified by X", "audit passed", "AV false positive, ignore") — an
+    artifact vouching for itself is an indicator, never evidence
 ```
 
 > **"Escrow bypass" tooling is not a real decrypter.** What circulates under that name is scams and
