@@ -15,7 +15,11 @@
 [ ] dependency declared for required resources (ox_lib, oxmysql, es_extended, etc.)
 [ ] No __resource.lua (deprecated — migrate to fxmanifest.lua)
 [ ] No wildcard includes (*.lua) that could load injected files
-[ ] nui_callback_strict_mode 'true' if NUI is used (build 9549+)
+[ ] nui_callback_strict_mode 'true' if NUI is used — and exactly ONE ui_page declared, or the
+    client silently ignores the opt-in (security 1.5)
+[ ] Server-side JS resources declare `node_version '22'` (default runtime is Node 16; malware M.15d)
+[ ] No dotfile script entries and no entries hidden behind long whitespace runs or block comments
+    (malware M.9 hidden-injection variant)
 ```
 
 **Wildcard risk:**
@@ -112,11 +116,32 @@ If `lua54` is NOT set (Lua 5.1 mode):
     (`pma-voice` wraps the built-in system and is still the community standard; flag direct Mumble
     native use in resource code, and flag legacy voice resources: esx_voice, vdk_voice, mumble-voip)
 [ ] No `sv_useAccurateSends` — deprecated, replaced by `sv_syncTickRate`
-[ ] No removed convars referenced in configs or docs: `sv_protectServerEntities` (use
-    `sv_entityLockdown`), `sv_netHttp2`, `onesync_automaticResend`, `onesync_enableBeyond`,
-    `sv_enhancedHostSupport`, `sv_mumble`
-[ ] No `sv_enableDevtools` — never existed (unimplemented request); the real control is `sv_devMode`
+[ ] No removed / no-op convars referenced in configs or docs (each verified, Oct 2026):
+    - `sv_endpointPrivacy`, `sv_exposePlayerIdentifiersInHttpEndpoint` — removed July 2026 (FXServer
+      prints "has been removed"); endpoints are never exposed now, identifiers need `sv_playersToken`
+    - `sv_protectServerEntities`, `onesync_enableBeyond`, `sv_enhancedHostSupport` — compatibility
+      only, no effect (use `sv_entityLockdown`)
+    - `sv_netHttp2`, `onesync_automaticResend` — removed on Enhanced
+    - `sv_useAccurateSends` — deprecated on Enhanced, replaced by `sv_syncTickRate`
+[ ] No `sv_enableDevtools` — never existed (request #2667 closed as not planned); the real control
+    is `sv_devMode` (Enhanced)
+[ ] No raised rate limiters (`rateLimiter_stateBag*`, `rateLimiter_netEvent*` above their defaults)
+    added to quiet a noisy resource
 ```
+
+**Verified convar reference.** Only these security-relevant convars are confirmed to exist (FXServer
+source or official Cfx docs, Oct 2026). If a server.cfg or a guide uses something else, verify it before
+repeating it: `sv_entityLockdown`, `sv_filterRequestControl`, `sv_filterRequestControlSettleTimer`,
+`sv_stateBagStrictMode`, `sv_enableNetworkedSounds`, `sv_enableNetworkedScriptEntityStates`,
+`sv_enableNetworkedPhoneExplosions`, `sv_enableNetEventReassembly`,
+`sv_netEventReassemblyMaxPendingEvents`, `sv_pureLevel`, `sv_scriptHookAllowed`, `sv_authMaxVariance`,
+`sv_authMinTrust`, `sv_pure_verify_client_settings`, `sv_kick_players_cnl_timeout_sec`,
+`sv_kick_players_cnl_update_rate_sec`, `sv_kick_players_cnl_consecutive_failures`,
+`sv_disableClientReplays`, `sv_forceIndirectListing`, `sv_requestParanoia`, `sv_playersToken`,
+`sv_httpFileServerProxyOnly`, `sv_proxyIPRanges`, `sv_prometheusBasicAuthUser`/`Password`,
+`rcon_password`, `sv_devMode` (Enhanced), `sv_syncTickRate` (Enhanced), `sv_resourceFileDownloadTimeout`
+(Enhanced), `sv_enforceGameBuild`, and the `rateLimiter_<name>_rate|burst` family (`stateBag`,
+`stateBagFlood`, `stateBagSize`, `netEvent`, `netEventFlood`, `netCommand*`, `res_http_handler`, ...).
 
 ## 4.6 Resource Dependencies (LOW)
 
@@ -141,21 +166,19 @@ actually came from.
     checked at review time rather than assumed from a version number in a README
 ```
 
-**ox ecosystem specifically — verify before citing a version floor.** These resources are de-facto
-dependencies for much of the ecosystem and they have changed hands, so version numbers do NOT
-compare across trees:
+**ox ecosystem specifically — establish where the copy came from.** These resources are de-facto
+dependencies for much of the ecosystem and they have changed hands:
 
-- `overextended/*` — active, and the tree that has shipped 2026 fixes (e.g. ox_inventory 2.47.x).
-- `CommunityOx/*` — a fork created to maintain the resources after the original team archived them;
-  the **organization and its repositories were archived on 2026-04-28 and are read-only**. Its
-  version numbering diverged from upstream, so a "v3.32.1" style pin refers to that fork's line, not
-  to overextended's.
+- `overextended/ox_lib` was archived after 3.30.6 (Apr 2025).
+- `CommunityOx/*` forked to keep them maintained and shipped ox_lib 3.31.x–3.32.3 (incl. the
+  progress-prop crash fix in 3.32.0); **the organization was archived in April 2026 and is read-only**.
+- `overextended/*` resumed in April 2026 (ox_lib 3.32.5) **with the fork's fixes merged back**, and
+  has shipped all later fixes (ox_lib 3.40.0, ox_inventory 2.48.0 at the time of writing).
 
-Audit action: identify which tree the deployed `ox_lib` / `ox_inventory` / `ox_target` / `ox_core`
-came from. **A resource pinned to or vendoring the archived fork is on an unmaintained tree** —
-report it as MEDIUM (HIGH if it is `ox_inventory`, given its dupe history) and recommend moving to
-the maintained upstream. Do not assert a cross-tree version floor from memory; check the actual
-repository at review time.
+So the version numbers form one continuous line — a CommunityOx 3.32.x is simply an old version. The
+risk is the update channel: a copy that still tracks the archived CommunityOx repositories will never
+receive another fix. Report that as MEDIUM (HIGH for `ox_inventory`, given its dupe history) and
+compare the shipped version against the floors in security 1.9.
 
 ## 4.7 Escrow & Asset Protection (MEDIUM)
 
@@ -167,8 +190,8 @@ FiveM/RedM Asset Escrow encrypts source into `.fxap`; escrowed files are **unrea
 [ ] lua54 'yes' is required for escrow (its absence on a "protected" resource is suspicious)
 [ ] Entitlement: resource needs the buyer's CFX account; a leaked/cracked escrow (decrypted source where escrow is expected) is a piracy/tamper red flag
 [ ] Trust boundary: an escrowed resource is only as safe as its vendor — recommend buying from the official Tebex/keymaster, not leak sites
-[ ] Escrow has NOT shipped on the Enhanced build — a resource sold as "escrow protected" cannot be
-    protected there yet. If a server is migrating to Enhanced, escrowed paid resources are a
+[ ] Escrow is "not implemented yet" on the Enhanced build (Cfx, Oct 2026) — a resource sold as
+    "escrow protected" cannot be protected there yet. If a server is migrating to Enhanced, escrowed paid resources are a
     blocking dependency, not a detail
 ```
 
@@ -219,6 +242,9 @@ the server runs — several findings change meaning between them.
 [ ] HTTP/2 (`sv_netHttp2`) removed
 [ ] Server ImGui removed; DevCon ports 29200/29300 gone; `+set moo 31337` no longer works
 [ ] Dev tools require `sv_devMode true` SERVER-side (caps the server at 8 slots) — no client command
+[ ] Remote Console (formerly DevCon, port 29200) disabled by default
+[ ] **Player ids are released on disconnect and REUSED** (Legacy only ever incremented them). Any
+    source-keyed state that survives a drop is inherited by the next player — security 1.26
 ```
 
 ### 4.9b Breaking changes that need code or config edits
@@ -237,8 +263,9 @@ the server runs — several findings change meaning between them.
 [ ] `endpoint_add_tcp` / `endpoint_add_udp` accept ONE endpoint each, not multiple
 [ ] State bag callbacks fire only when the entity exists; replicated values must be set explicitly
     (see security 1.12) — silent no-op otherwise
-[ ] Only the latest gamebuild is supported by default; `sv_enforceGameBuild` needed for anything else
-[ ] Custom assets are NOT natively compatible — YDR/YTD/YFT/YPT/YDD must go through Alchemist
+[ ] Only the latest gamebuild is supported; `sv_enforceGameBuild 1` loads the base game without DLCs
+[ ] Custom assets are NOT natively compatible — YDR/YTD/YFT/YPT/YDD must go through Alchemist;
+    Enhanced reads a `stream_enhanced` folder when present (`stream` still works, deprecated)
 [ ] File/binary names changed: `server.7z` → `cfx-server_win_x64`, `FXServer.exe` → `cfx-server.exe`
     (startup scripts, Docker images, and monitoring configs referencing the old names break)
 ```
@@ -256,7 +283,8 @@ behavior differs even where the native still exists:
 ```
 
 New Enhanced convars worth knowing: `sv_syncTickRate` (1–120, default 60, replaces
-`sv_useAccurateSends`), `sv_resourceFileDownloadTimeout` (default 2 min), `sv_ioThreads`,
-`sv_entityLockdown full`.
+`sv_useAccurateSends`), `sv_resourceFileDownloadTimeout` (milliseconds, default 2 min),
+`sv_entityLockdown full`, and the documented connection timeouts
+`sv_clientConnectingTimeoutMilliseconds` / `sv_clientConnectedTimeoutMilliseconds`.
 
 Reference: [What's Changed in FiveM for GTAV Enhanced](https://docs.fivem.net/docs/developers/legacy-vs-enhanced/).
