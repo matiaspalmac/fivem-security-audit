@@ -21,6 +21,7 @@ server_scripts {
     '@oxmysql/lib/MySQL.lua',
     'server/main.lua',
     'server/connect.lua',
+    'server/callbacks.lua',
 }
 
 ui_page 'html/index.html'
