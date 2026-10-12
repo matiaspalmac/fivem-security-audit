@@ -258,7 +258,8 @@ the server runs — several findings change meaning between them.
     Mono-compiled assemblies will not load at all
 [ ] C# resources ship a compiled `.dll`, which is **unreadable to this audit** — apply the
     UNAUDITED rule (same as escrow and minified bundles). Audit the C# SOURCE if it is present;
-    if only the assembly ships, say so rather than implying coverage
+    if only the assembly ships, say so rather than implying coverage. Server-side C# is also
+    outside the script sandbox (malware M.15d), so an unreadable server `.dll` is high risk
 [ ] Key-value store files must be migrated (migration script provided) — resources using KVP
     server-side need the migration run, or data is lost
 [ ] Remote command output requires an explicit `PrintRemoteCommandLog()` call to be client-visible

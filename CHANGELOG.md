@@ -67,6 +67,21 @@ listed under Fixed.
   self-targeting, client-chosen spawn models/plates (2026 fixes in qb-inventory, qb-garages,
   qbx_smallresources, qbx_management, qbx_vehiclekeys).
 - Escrow extraction (Cfx, Aug 2025) and suspension risk of leaked assets in provenance.
+- **Function-reference injection** (1.1): net payloads deserialize msgpack funcrefs; a client can
+  make a handler that calls a received "callback" invoke a function in another resource.
+- **1.27 Player-supplied URLs loaded by other clients** (DUI/billboards/audio/images as IP grabbers),
+  **1.28 ACE and server.cfg grants** (stock ESX/QBCore grants that turn framework compromise into
+  console control), **1.29 AI/LLM integrations** (denial-of-wallet, prompt injection reaching
+  game actions).
+- NUI runs without the Chromium sandbox and with web security disabled (client source); stored
+  multi-player XSS is now CRITICAL.
+- Server-side coords are client-reported (plausibility over time for high-value actions), state bag
+  key injection, attacker-controlled player names, format-string and pattern injection, code
+  evaluated from DB/KVP, `entityCreating` poptype bypass, oxmysql debug logging bound parameters.
+- Malware: precompiled Lua bytecode (binary chunks load; no verifier; sandbox escape) M.2j, runtime
+  convar tampering via SetConvar* as `system.console` M.6b, unrestricted StopResource, remote
+  scripts/CDNs in NUI (polyfill.io family), unsandboxed server C#, txAdmin recipes as code M.14e.
+- Fixtures for funcref injection and a billboard IP grabber.
 - Fixtures for 1.11, 1.25, 1.26, NaN money and M.16, with hardened counterparts; `evals/evals.json`.
 
 ## [1.2.2] — 2026-09-04

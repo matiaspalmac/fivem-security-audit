@@ -23,6 +23,8 @@ much weight to give a SUSPECTED pattern later.
 [ ] Does a known-good reference copy exist to diff against (official release, git history, a
     previous deploy)? If yes, DIFF IT — a diff finds an injected loader in seconds
 [ ] For an in-house resource: is it in version control, and does the working copy match HEAD?
+[ ] Did it arrive inside a "server pack", base, or txAdmin recipe? Then the pack's server.cfg,
+    recipe and every other resource in it share its trust tier (malware M.14e)
 ```
 
 When the resource is under git, do this before reading anything — an injected file or a modified

@@ -74,3 +74,24 @@ AddEventHandler('playerDropped', function()
         end
     end
 end)
+
+-- Price quotes are returned through the server-side callback system; the handler never calls a
+-- value received from the network.
+RegisterNetEvent('vshop:quote', function(itemName)
+    local src = source
+    if type(itemName) ~= 'string' or #itemName > 32 then return end
+    local item = Config.Items[itemName]
+    TriggerClientEvent('vshop:quote', src, itemName, item and item.price or nil)
+end)
+
+-- Billboards only show images from an allowlisted host, so other clients never fetch a
+-- player-chosen server.
+local ALLOWED_IMAGE_PREFIX = 'https://r2.example-cdn.com/billboards/'
+
+RegisterNetEvent('vshop:setBillboard', function(url)
+    local src = source
+    if not IsPlayerAceAllowed(src, 'vshop.billboard') then return end
+    if type(url) ~= 'string' or #url > 200 then return end
+    if url:sub(1, #ALLOWED_IMAGE_PREFIX) ~= ALLOWED_IMAGE_PREFIX or url:find('..', 1, true) then return end
+    TriggerClientEvent('vshop:billboard', -1, url)
+end)

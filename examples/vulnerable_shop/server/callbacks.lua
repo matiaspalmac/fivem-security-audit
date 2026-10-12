@@ -45,3 +45,17 @@ RegisterNetEvent('txAdmin:events:scheduledRestart', function()
         if xPlayer then xPlayer.addAccountMoney('bank', 500) end
     end
 end)
+
+-- BUG[SEC-1.1]: calls a value the client sent. Net payloads can carry function references, so this
+-- invokes whatever `<resource>:<instance>:<id>` the client chose, possibly in another resource.
+RegisterNetEvent('vshop:quote', function(itemName, cb)
+    if type(itemName) ~= 'string' then return end
+    cb(Config and Config.Items and Config.Items[itemName] or nil)
+end)
+
+-- BUG[SEC-1.27]: a player-chosen URL is pushed to every client, whose NUI then fetches it. Anyone
+-- can point the billboard at their own server and log the IP of every player who walks past.
+RegisterNetEvent('vshop:setBillboard', function(url)
+    if type(url) ~= 'string' then return end
+    TriggerClientEvent('vshop:billboard', -1, url)
+end)

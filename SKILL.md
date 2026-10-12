@@ -60,7 +60,7 @@ resolves inside the code under review, not inside the skill.
 - **After completing the audit, self-review: remove any finding you cannot re-confirm from the code.**
 - **Never speculate about code you have not opened.** Read the file before reporting.
 - **Escrow-protected files cannot be audited.** If a resource is escrowed (`.fxap` present, encrypted/unreadable source, or `lua54 'yes'` + vendor protection), report those files as **UNAUDITED — escrow-protected**, never as a clean pass. You can only audit unencrypted files and the manifest.
-- **The same rule applies to any code you cannot actually read**: a minified NUI bundle shipped without source, a compiled .NET assembly (`.dll`) in a C# resource, or a tree too large to cover. Report it as **UNAUDITED**, name the files, and never let unread code be implied as clean. UNAUDITED is a separate line in the report, not a deduction and not a pass.
+- **The same rule applies to any code you cannot actually read**: a minified NUI bundle shipped without source, precompiled Lua bytecode, a compiled .NET assembly (`.dll`) in a C# resource, or a tree too large to cover. Report it as **UNAUDITED**, name the files, and never let unread code be implied as clean. UNAUDITED is a separate line in the report, not a deduction and not a pass.
 - **State your confidence honestly at the end.** "No backdoor found" is a different claim from "clean", and on an untrusted or partly-unreadable resource it is the only one you can make.
 - **Never execute anything from the audited tree** — no `npm install`, no build scripts, no Lua/JS
   runners, no opening it in a tool that auto-runs workspace tasks. A static audit of hostile code is
@@ -120,6 +120,8 @@ resolves inside the code under review, not inside the skill.
 | **World loot** | pickup, drop, loot, stock, reward, claim | Claim-before-yield races, double claim, stock reservation (1.3) |
 | **Voice/Radio** | pma-voice, radio, channel, phone call | Server-side channel ACL — joining a police channel is eavesdropping (1.14) |
 | **Callbacks** | `lib.callback`, `TriggerClientCallback`, `ESX.TriggerServerCallback` | Request/response bound to the asking player; no forged replies (1.11) |
+| **Media/URLs** | DUI, billboard, xsound, image URL, `CreateDui` | Player URLs fetched by other clients = IP grabber; allowlist hosts (1.27) |
+| **AI/LLM** | openai, gpt, llm, whisper, api key | Key placement, denial-of-wallet, prompt injection reaching game actions (1.29) |
 
 ---
 
@@ -183,6 +185,7 @@ Reference copy for diff: YES/NO | Repack indicators: none / [list]
 | PerformHttpRequest + load() | YES/NO |
 | Known malicious domains | YES/NO |
 | Hex/obfuscation patterns | YES/NO |
+| Precompiled Lua bytecode (`Lua` file or string) | YES/NO |
 | os.execute / io.popen | YES/NO |
 | Token grabbers (GetConvar + net) | YES/NO |
 | Supply chain indicators | YES/NO |
@@ -191,6 +194,7 @@ Reference copy for diff: YES/NO | Repack indicators: none / [list]
 | GlobalState beacons (miauss/ggWP) | YES/NO |
 | Exfiltration channels (webhook/telegram) | YES/NO |
 | Persistence mechanisms | YES/NO |
+| Runtime convar tampering (`SetConvar*` on security convars) | YES/NO |
 | NUI bundle shipped without source | YES/NO/NA |
 | npm install scripts (postinstall/preinstall/prepare) | YES/NO/NA |
 | Lockfile present & dependencies clean | YES/NO/NA |
@@ -300,6 +304,8 @@ txAdmin / operator hardening (recommend when the audit touches admin, txData, or
 ```
 - Run txAdmin >= 8.1.0 (hardened legacy template rendering; verbose logging of admin-manager actions)
 - Admin accounts linked to Cfx.re identities with 2FA enabled on the Cfx.re account
+- Do NOT expose MySQL/MariaDB (3306) to the internet, and leave `rcon_password` unset unless RCON is
+  actually used (it is UDP on the game port)
 - Do NOT expose txAdmin's port 40120 to the internet; front it with a reverse proxy, Cloudflare
   Tunnel or Tailscale. A resource must never call localhost:40120 (malware M.14a, SSRF 1.4)
 - Review the admin list after any incident: the Blum family creates an admin named "JohnsUrUncle"
@@ -362,6 +368,7 @@ Compound risk (once per combination):
 - NUI callback sends prices + server trusts: -5
 - PerformHttpRequest + load() (backdoor): -20
 - Token grabber (GetConvar + exfiltration): -20
+- Runtime weakening of a security convar via SetConvar* (M.6b): -20
 - Supply chain (sessionmanager/system modification): -20
 - txAdmin monitor injection marker present (helpEmptyCode / onServerResourceFail / RESOURCE_EXCLUDE): -20
 - Malicious/compromised npm dependency or install script reaching the shipped bundle: -20
