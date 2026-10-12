@@ -17,7 +17,8 @@
 [ ] No wildcard includes (*.lua) that could load injected files
 [ ] nui_callback_strict_mode 'true' if NUI is used — and exactly ONE ui_page declared, or the
     client silently ignores the opt-in (security 1.5)
-[ ] Server-side JS resources declare `node_version '22'` (default runtime is Node 16; malware M.15d)
+[ ] Server-side JS resources: `node_version '22'` only matters on pre-Feb-2026 artifacts (current
+    servers run all JS on bundled Node 22 regardless; malware M.15d)
 [ ] No dotfile script entries and no entries hidden behind long whitespace runs or block comments
     (malware M.9 hidden-injection variant)
 ```
@@ -139,7 +140,8 @@ repeating it: `sv_entityLockdown`, `sv_filterRequestControl`, `sv_filterRequestC
 `sv_kick_players_cnl_update_rate_sec`, `sv_kick_players_cnl_consecutive_failures`,
 `sv_disableClientReplays`, `sv_forceIndirectListing`, `sv_requestParanoia`, `sv_playersToken`,
 `sv_httpFileServerProxyOnly`, `sv_proxyIPRanges`, `sv_prometheusBasicAuthUser`/`Password`,
-`rcon_password`, `sv_devMode` (Enhanced), `sv_syncTickRate` (Enhanced), `sv_resourceFileDownloadTimeout`
+`rcon_password`, `add_convar_permission`, `add_filesystem_permission`, `add_unsafe_worker_permission`,
+`add_unsafe_child_process_permission` (server.cfg commands, sandbox), `sv_devMode` (Enhanced), `sv_syncTickRate` (Enhanced), `sv_resourceFileDownloadTimeout`
 (Enhanced), `sv_enforceGameBuild`, and the `rateLimiter_<name>_rate|burst` family (`stateBag`,
 `stateBagFlood`, `stateBagSize`, `netEvent`, `netEventFlood`, `netCommand*`, `res_http_handler`, ...).
 

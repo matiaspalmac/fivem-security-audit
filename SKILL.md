@@ -195,6 +195,7 @@ Reference copy for diff: YES/NO | Repack indicators: none / [list]
 | npm install scripts (postinstall/preinstall/prepare) | YES/NO/NA |
 | Lockfile present & dependencies clean | YES/NO/NA |
 | Server-side JS + node_modules (full server privileges) | YES/NO/NA |
+| Requests sandbox grants (`add_unsafe_*_permission` / `add_filesystem_permission`) | YES/NO |
 | Public HTTP handler without auth (`SetHttpHandler`) | YES/NO/NA |
 | Dependency upstream archived / unmaintained | YES/NO/UNKNOWN |
 | fxmanifest hidden injection (block-comment decoy + padding / dotfile `.js`) | YES/NO |
@@ -270,6 +271,12 @@ sv_requestParanoia 1                  # 0-3; 1 blocks peers sending a `Via` head
                                       #   2 also blocks browser-style requests. Skip if YOU sit behind an HTTP proxy
 sv_forceIndirectListing true          # do not advertise the real server IP
 set sv_devMode false                  # Enhanced: gates ALL dev tools and caps the server at 8 slots
+
+# --- script sandbox (FXServer Dec 2024+ / Feb 2026+) ---
+add_convar_permission oxmysql read mysql_connection_string   # only oxmysql may read it; grabbers get nothing
+# Do NOT add add_unsafe_child_process_permission / add_unsafe_worker_permission /
+# add_filesystem_permission <a> write <b> unless you can name why that resource needs to leave
+# the sandbox. A resource whose install guide asks for them is a finding (malware M.7).
 ```
 
 > **Convars that do NOT work — flag them if present, never recommend them:**
@@ -359,6 +366,7 @@ Compound risk (once per combination):
 - txAdmin monitor injection marker present (helpEmptyCode / onServerResourceFail / RESOURCE_EXCLUDE): -20
 - Malicious/compromised npm dependency or install script reaching the shipped bundle: -20
 - Unauthenticated `SetHttpHandler` endpoint performing a privileged action (public game port): -20
+- Install instructions requiring a sandbox escape grant (`add_unsafe_*_permission`, cross-resource `add_filesystem_permission`) without a stated, verifiable need: -10
 - Server-side JS resource whose dependency tree is unreviewed/unpinned: -15
 - Authoritative state trusted from client KVP (purchase, permission, cooldown flag): -8
 - State bag / event flood with no size cap (server-crash DoS): -10

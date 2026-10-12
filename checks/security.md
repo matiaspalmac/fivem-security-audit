@@ -31,7 +31,17 @@ For EACH `RegisterNetEvent` / `lib.callback.register` handler in server files:
     (msgpack carries NaN and +/-inf; `NaN < 0` is false, so a sign check alone lets it through,
     and `money + NaN` poisons the balance permanently — qbx_core fixed exactly this, June 2026)
 [ ] Counts normalized to integers before use (`math.floor`), not only range-checked — fractional
-    counts create fractional items/stacks (ox_inventory 2.47.8)
+    counts create fractional items/stacks (ox_inventory 2.47.8). Player ids checked with
+    `math.type(id) == 'integer'`
+[ ] Self-targeting rejected where it makes no sense: give/trade/fine/tackle/heal with
+    `target == src` is a classic dupe or bypass path (trade-with-yourself duplicates both sides)
+[ ] Identifiers parsed out of client strings use ANCHORED patterns or plain find:
+    `id:find('^otherplayer%-')`, `s:find(needle, 1, true)`. An unanchored `find('otherplayer%-')`
+    also matches `stash-otherplayer-12` and routes the request to someone else's inventory
+    (qb-inventory, Sept 2026). Unescaped client text used AS a pattern is pattern injection
+[ ] Client-chosen model, plate, vehicle, item or coords are never used to CREATE things — the
+    server loads them from what the player owns (qb-garages spawned any model with any plate from
+    the callback arguments until Aug 2026)
 ```
 
 **`source ~= 65535` belongs on the CLIENT.** Cfx documents 65535 as the net id the *server* uses when
@@ -470,6 +480,10 @@ not-yet-streamed entity silently stops running. Flag it as a migration break, no
     is readable by every client (a cheat menu dumps it)
 [ ] Secrets set with plain `set`: `setr` replicates to clients (F8) and `sets` publishes to the public
     `/info.json` on the game port
+[ ] Secret convars locked to the resource that needs them with `add_convar_permission <resource>
+    read <convar>` in server.cfg (FXServer, Dec 2024+). Once a convar has any permission, every
+    other resource reading it gets nothing — this is what defeats `GetConvar('mysql_connection_string')`
+    token grabbers (malware M.3)
 [ ] Client-bound data minimized: everything sent with `TriggerClientEvent` / state bags is readable
     by the receiving cheater. Broadcasting every player's coords, job, identifiers or stash contents
     to all clients (`-1`) is an ESP / police-tracking feed, even if the UI only shows part of it
@@ -477,11 +491,13 @@ not-yet-streamed entity silently stops running. Flag it as a migration break, no
 
 ## 1.13b Player Data, Logging & Privacy (HIGH)
 
-Not every breach is a backdoor. In January 2026 researchers found an unsecured Elasticsearch instance
-holding ~820,000 records compiled from the logs of multiple FiveM role-play servers run by separate
-teams (Spanish-speaking communities prominent), still receiving live entries — ordinary resources
-doing ordinary logging, aggregated into one place and left open. Audit logging as a data-handling
-surface, not as a feature.
+Not every breach is a backdoor in your own server. Cybernews disclosed (spring 2026) an unsecured
+Elasticsearch store with ~820,000 records compiled from the logs of several FiveM role-play servers
+run by unrelated teams (Spanish-speaking communities most affected; entries through January 2026;
+Steam ids, Discord names and IPs reported). Researchers suspect a third party was aggregating the
+servers' player data before exposing it. Whatever the channel, the lesson for an audit is the same:
+every identifier a resource ships to an external sink leaves the operator's control and can be
+pooled with other servers'. Audit logging as a data-handling surface, not as a feature.
 
 ```
 [ ] Resource logs the MINIMUM identifying data needed. Player name for a moderation log is
@@ -804,7 +820,19 @@ makes them callable by every client with any payload.
 [ ] Resource-to-resource "internal" events not net-registered; if they must be, they re-validate
     exactly like 1.1
 [ ] Client-side handlers that only the server should fire check `if source ~= 65535 then return end`
+[ ] `GetInvokingResource()` used correctly: it is nil for a net event coming from a client and set
+    when another resource called you. `if not GetInvokingResource() then <act> end` on a net event
+    means "only clients may do this" — the exact inverse of the intent (qbx_smallresources let any
+    client set its own hunger/thirst this way until July 2026). Use it to restrict EXPORTS and local
+    events to known resources, never as authentication of a player
 ```
+
+**Capability, not just identity.** When a player opens someone else's inventory, a trunk, a
+management menu or a drop, the server should record that it granted that view
+(`viewers[target] = src`, `drop.isOpen = src`) and require every later move/withdraw to match the
+recorded grant. Checking only "the id string the client sent says otherplayer-12" lets any client
+operate on any inventory it can name (qb-inventory, Sept 2026; qbx_management revalidates membership
+on every action since Sept 2026).
 
 ## 1.26 Player ID Reuse (HIGH on Enhanced)
 

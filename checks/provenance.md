@@ -76,9 +76,14 @@ These say "somebody has been inside this resource since the vendor shipped it":
     artifact vouching for itself is an indicator, never evidence
 ```
 
-> **"Escrow bypass" tooling is not a real decrypter.** What circulates under that name is scams and
-> backdoored rebuilds. If a resource reached the user through such a tool, treat it as T3 and
-> recommend deleting it — there is no safe way to use it.
+> **Escrow is not unbreakable, and using leaked assets is an account risk.** In Aug 2025 Cfx.re
+> confirmed a flaw that let bad actors extract escrowed assets from the client, suspended servers
+> found using leaked assets (two weeks; permanent on repeat) and added extra protection for Legacy
+> 3D models in Oct 2025, with scripts "in progress". Decrypted "escrow bypassed" scripts and
+> paid "FXAP decrypt" services are sold openly. Two consequences: a readable copy of a normally
+> escrowed resource is T3 by definition, and deploying it risks the operator's server being
+> suspended regardless of what the code does. Recommend deleting it and buying from a
+> Tebex-accredited creator.
 
 ## 0.4 Purpose/capability mismatch (HIGH — the highest-signal manual check)
 

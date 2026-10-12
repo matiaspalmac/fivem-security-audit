@@ -113,8 +113,13 @@ repository in October 2026, not copied from a guide.
   **another player can answer for them** — ox_lib, Qbox and ESX all fixed this class in 2026.
 - `sets` publishes a convar to the public `/info.json`; `setr` replicates it to every client's F8
   console. Tokens belong in plain `set`.
-- FiveM's server JavaScript runtime **defaults to Node 16.x**, long past end-of-life. Opt into a
-  supported runtime with `node_version '22'`.
+- Lua `os.execute` on a current FXServer **always returns "Permission denied"**, and since Feb 2026
+  resources cannot write into each other or spawn Node child processes without a server.cfg grant.
+  The attack moved to the install guide that asks you to add that grant.
+- `add_convar_permission oxmysql read mysql_connection_string` makes every token grabber that calls
+  `GetConvar` read an empty string. Almost nobody sets it.
+- Server JavaScript no longer runs on Node 16: current artifacts run all of it on a bundled Node 22,
+  and `node_version` is ignored server-side. The official manifest docs have not caught up.
 - `SetHttpHandler` endpoints are served on the **public game port**, alongside `/info.json`. They
   are internet-facing with no auth unless you wrote it.
 - The ox resources' version line is continuous again: overextended resumed in April 2026 with the

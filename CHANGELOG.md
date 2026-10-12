@@ -27,13 +27,19 @@ listed under Fixed.
 - **Blum XOR keys are randomized per file**, not 169/189/204. The AWS anycast IP was dropped as an IOC.
 - **npm incidents.** keyv/cacheable was "ChainDrop" (Aug 2026, 444 packages / 2,212 versions), not the
   original Shai-Hulud. TanStack (May) shipped valid SLSA provenance.
-- **Player-data incident attribution.** The Jan 2026 incident was an open Elasticsearch store of
-  ~820k centralized log records from multiple RP servers; the 64.6k figure belonged to an older report.
+- **Player-data incident attribution.** The 2026 incident was an open Elasticsearch store of ~820k
+  log records compiled from several RP servers, suspected to be a third party's aggregation; the
+  64.6k figure belonged to an older report.
 - `sv_ioThreads` and `sv_mumble` removed (not verifiable). `sv_authMinTrust`/`MaxVariance` explained
   from the identity providers' real trust/variance levels.
 - Check files are referenced through `${CLAUDE_SKILL_DIR}`, so they resolve when the audit runs with
   the resource as the working directory. The `$mode` placeholder no longer rewrites table headers.
 - The N+1 "fixed" example bound a pre-joined id string as one value.
+- **Node 16 is gone from the server.** Since the Feb 2026 sandboxing merge every server JS file
+  runs on the bundled Node 22; `node_version` is ignored server-side. The old "flag missing
+  node_version" finding now only applies to pre-sandbox artifacts.
+- **Lua `os.execute` is not RCE on current artifacts** (sandboxed since Dec 2024). M.7 now explains
+  the sandbox and moves the escalation to sandbox-grant requests in install guides.
 
 ### Added
 - **1.11 Callback request/response binding** — forged replies to server-to-client callbacks
@@ -55,6 +61,12 @@ listed under Fixed.
 - Blum/Warden 2026 IOCs: hidden fxmanifest injection, full dropper filename table, cloaked resource
   names, `txadmin:js_create`, payload size ranges.
 - Verified convar reference list (compatibility 4.5); new posture rows; new scoring deductions.
+- FXServer script sandbox: `add_convar_permission` to defeat convar token grabbers,
+  `add_filesystem_permission` / `add_unsafe_*_permission` grants as findings, the yarn/webpack exemption.
+- `GetInvokingResource()` misuse, capability grants for opened inventories, anchored Lua patterns,
+  self-targeting, client-chosen spawn models/plates (2026 fixes in qb-inventory, qb-garages,
+  qbx_smallresources, qbx_management, qbx_vehiclekeys).
+- Escrow extraction (Cfx, Aug 2025) and suspension risk of leaked assets in provenance.
 - Fixtures for 1.11, 1.25, 1.26, NaN money and M.16, with hardened counterparts; `evals/evals.json`.
 
 ## [1.2.2] — 2026-09-04
