@@ -2,21 +2,44 @@
 
 > **Threat model:** every check here assumes the client is hostile. In-server players run Lua executors / cheat menus (Eulen, redENGINE, Lynx, TZX, Hammafia) that can fire any registered net event with arbitrary arguments, dump event names, spoof entities, replay NUI callbacks, and flood handlers. Server-side validation is the ONLY trust boundary — never rely on client checks or event-name obscurity.
 
+## Contents
+- 1.1 Server event exploitation · 1.2 SQL injection · 1.3 Dupes and races · 1.4 Command injection, RCE, SSRF
+- 1.5 NUI XSS · 1.6 Rate limiting · 1.7 Proximity · 1.8 Entity ownership · 1.9 Framework pitfalls and version floors
+- 1.10 NUI callback trust · 1.11 Callback request/response binding · 1.12 State bags · 1.13 / 1.13b Data exposure and privacy
+- 1.14 Business logic · 1.15 Game events · 1.16 Hostile client · 1.17 Anti-cheat map · 1.18 OneSync and buckets
+- 1.19 Crash/DoS · 1.20 Connection phase · 1.21 Capture · 1.22 HTTP handlers · 1.23 Client KVP
+- 1.24 Discord identity · 1.25 Internal events exposed to the network · 1.26 Player ID reuse (Enhanced)
+
 ## 1.1 Server Event Exploitation (CRITICAL)
 
 For EACH `RegisterNetEvent` / `lib.callback.register` handler in server files:
 
 ```
-[ ] Uses `local src = source` (NEVER client-sent player ID)
-[ ] ALL parameters type-checked (type, range, length, NaN)
+[ ] Uses `local src = source` (NEVER client-sent player ID), captured as the FIRST statement
+[ ] `source` is never read again after a yield (Wait, MySQL .await, lib.callback.await,
+    Citizen.Await, deferrals): it is a global that the next event overwrites while this handler
+    is suspended
+[ ] ALL parameters type-checked (type, range, length, NaN, infinity)
 [ ] Tables size-limited (reject if > MAX entries — prevents payload DoS)
+[ ] Table KEYS validated, not just values — a client table copied wholesale into storage is mass
+    assignment (client-chosen phone/account/citizenid fields), and keys reach SQL/JSON paths (1.2)
 [ ] Admin/job actions check permissions SERVER-SIDE before any action
-[ ] Server-only internal events use AddEventHandler (not RegisterNetEvent)
-[ ] Events meant to be emitted only by the server validate `source` is the server: `if source ~= 65535 then return end` (Cfx canonical — 65535 is the server net id)
+[ ] Server-only internal events use AddEventHandler (not RegisterNetEvent) — see 1.25
 [ ] Server exports validate calling resource or wrap in pcall
 [ ] String parameters length-limited (prevents memory abuse)
-[ ] NaN check: `if x ~= x then return end` for numeric params
+[ ] Numeric params finite: `if x ~= x or x == math.huge or x == -math.huge then return end`
+    (msgpack carries NaN and +/-inf; `NaN < 0` is false, so a sign check alone lets it through,
+    and `money + NaN` poisons the balance permanently — qbx_core fixed exactly this, June 2026)
+[ ] Counts normalized to integers before use (`math.floor`), not only range-checked — fractional
+    counts create fractional items/stacks (ox_inventory 2.47.8)
 ```
+
+**`source ~= 65535` belongs on the CLIENT.** Cfx documents 65535 as the net id the *server* uses when
+it triggers a client event. A client-side `RegisterNetEvent` handler that should only ever be fired by
+the server checks `if source ~= 65535 then return end`, which rejects a Lua executor calling it with a
+local `TriggerEvent`. On the server the equivalent protection is simply not registering the event as a
+net event (1.25). Flag a server handler that "protects" itself with a 65535 check: the check is
+meaningless there and the event is still network-reachable.
 
 Reference: [Cfx.re — Securing your events](https://docs.fivem.net/docs/developers/server-security/).
 
@@ -32,6 +55,11 @@ Reference: [Cfx.re — Securing your events](https://docs.fivem.net/docs/develop
 [ ] mysql_connection_string NOT in any resource file (only server.cfg)
 [ ] DB user is NOT root (least-privilege: SELECT, INSERT, UPDATE, DELETE only)
 [ ] No dynamic table/column names from user input
+[ ] Table KEYS from client data never concatenated into SQL — this includes JSON paths:
+    `JSON_EXTRACT(charinfo, "$.' .. key .. '")` is injectable even when every VALUE is bound.
+    Bind the path as a parameter (`JSON_EXTRACT(charinfo, ?)` with `'$.' .. key`) AND whitelist key
+    names (fixed in qbx_core `SearchPlayers`, PR #748, June 2026 — the export was safe until a
+    resource forwarded a client-supplied filter table into it)
 [ ] Prepared statements preferred over raw queries for repeated operations
 ```
 
@@ -95,6 +123,29 @@ if total <= 0 or total > MAX_TRANSACTION then return end -- post-condition guard
 This chain is worth reporting even when each individual check looks present — "validates positive"
 and "price is server-side" are both true in the vulnerable version above.
 
+**Races on shared world objects.** Pickups, drops, loot, shop stock and rewards are claimed by many
+players. If the handler yields (DB call, an export, an inventory hook) between "is it still there?"
+and "remove it", two simultaneous events both pass the check:
+
+```
+[ ] Claim/reserve FIRST, then yield, then commit or roll back — `pickup.claimed = true` before any
+    await, released on every failure branch (ESX pickup dupe, fixed in 1.16.0, Oct 2026)
+[ ] Finite stock decremented BEFORE async hooks/side effects and restored if they fail
+    (ox_inventory 2.47.7: pending hooks allowed buying past the stock limit)
+[ ] Per-player "busy" state rejects re-entrant actions: using an item while another use is in
+    progress, unloading a weapon mid-use, swapping during a swap (ox_inventory 2.48.0 `usingItem`)
+[ ] Disconnect mid-transaction cannot leave the item on both sides (commit atomically, 2.47.6)
+[ ] The client cannot pick WHICH container it opens — the server derives the inventory id from
+    server-side facts (plate of the entity the player is actually at), ignoring any client-supplied
+    id (ox_inventory 2.48.0 rejected client-supplied ids for trunks/gloveboxes)
+```
+
+**Framework money functions are not balance checks.** Before ESX 1.16.0 (Oct 2026),
+`removeAccountMoney` let an account go negative — it only rejected negative *amounts*. A resource that
+calls `removeMoney(price)` and then hands over the item, without checking the balance or the return
+value, sells on credit. Check the return value where the framework provides one, and check the
+balance yourself where it does not.
+
 Mutex pattern:
 ```lua
 local locks = {}
@@ -121,7 +172,21 @@ AddEventHandler('playerDropped', function() locks[source] = nil end)
 [ ] PerformHttpRequest URLs not user-controlled
 [ ] No dynamic require() or dofile() with user input
 [ ] RegisterCommand callbacks validate argument types
+[ ] LoadResourceFile / SaveResourceFile paths never built from client input (`..` traversal reads
+    other resources' code and config, or overwrites scripts — persistence)
+[ ] No SSRF: a server `PerformHttpRequest` to a client-supplied URL (image previews, phone apps,
+    link unfurling) can reach `localhost:40120` (txAdmin), internal services, or cloud metadata
+    endpoints from inside the host. Allowlist hosts; never relay the raw response to the client
+[ ] `RegisterCommand(..., true)` relies on ACE `command.<name>`; check server.cfg does not grant
+    `command` broadly (e.g. `add_ace builtin.everyone command allow`)
 ```
+
+**What `ExecuteCommand` interpolation actually allows** (verified in the FXServer console code):
+the native runs exactly ONE command — `;` and newlines only split the command *buffer*, not an
+`ExecuteCommand` call. The danger is argument injection: the string is re-tokenized, so spaces and
+quotes in interpolated player data add or reshape arguments
+(`'add_principal identifier.' .. id .. ' group.user'` with a crafted `id`). Whitelist, never
+interpolate free text.
 
 ## 1.5 XSS in NUI (HIGH)
 
@@ -136,16 +201,27 @@ AddEventHandler('playerDropped', function() locks[source] = nil end)
 [ ] CSP headers set if NUI serves HTML pages
 ```
 
-XSS in FiveM enables:
-- **Clipboard theft:** `invokeNative('fxdkClipboardRead')`
-- **Command execution:** `invokeNative('chatResult')` — execute commands as victim
-- **Game crash:** `invokeNative('quit')` — force disconnect
-- **Cross-resource hijacking:** `top.citFrames['resourceName']` — access other resource iframes
-- **WebSocket C2:** Persistent command channel via WebSocket from browser context
-- **Microphone access:** Hijack iframe of voice resource that has media permissions
-- **NUI callback forgery:** POST to `localhost:13172` to trigger any NUI callback
+XSS in FiveM NUI enables (each verified against the FiveM client source, Oct 2026):
+- **Game kill:** `invokeNative('quit', '')` exits the victim's game process
+- **Clipboard theft:** `window.fxdkClipboardRead()` is exposed to NUI JavaScript and returns the
+  clipboard text (players paste passwords, wallet addresses, tokens)
+- **URL lure:** `invokeNative('openUrl', url)` (untrusted URLs get a confirmation modal)
+- **Cross-resource callback forgery:** `fetch('https://<otherResource>/<callback>', ...)` from the
+  compromised frame calls ANOTHER resource's NUI callbacks — e.g. the stock chat's raw `chatResult`
+  callback, which sends chat and commands as the victim. Stock `chat` opts into strict mode, so it
+  rejects this; custom chats, phones and banking UIs usually do not
+- **Cross-frame access:** `top.citFrames['resourceName']` (defined by the NUI root page) reaches other
+  resource iframes — including a voice/phone resource holding microphone permission
+- **Persistent C2:** WebSocket/EventSource from the frame for as long as the resource runs
 
-Recommend `nui_callback_strict_mode 'true'` in fxmanifest (FiveM build 9549+).
+Not reachable from an in-game frame: `executeCommand` and the convar setters of `invokeNative` are
+gated to the main-menu UI. Do not claim console command execution unless a callback provides it.
+
+**`nui_callback_strict_mode 'true'`** (fxmanifest; in the client since Aug 2024): FiveM drops any NUI
+callback request whose `Origin` is not the resource's own frame — the cross-resource forgery above.
+It only takes effect when the manifest declares exactly one `ui_page`. It does NOT stop a cheater
+calling the resource's own callbacks from its own frame or devtools, so server-side validation is
+still the boundary (1.10).
 
 ## 1.6 Rate Limiting (HIGH)
 
@@ -224,6 +300,12 @@ if #(coords - targetPos) > 10.0 then return end
 [ ] Server exports validate the CALLING resource, not just the arguments
 [ ] Load-order assumptions do not create a window where a handler is live before its permission
     source is ready (dependency declared in fxmanifest; guard early events)
+[ ] `QBCore.Functions.TriggerClientCallback` replies are keyed by `name .. source` with no
+    separator, so names ending in digits can collide across players — prefer ox_lib callbacks or a
+    delimited key (1.11)
+[ ] `sv_stateBagStrictMode` breaks stock QBCore (it relies on client-written player state; ox_lib
+    even suppresses its strict-mode warning when qb-core is present). On QBCore, validate every
+    state bag read per handler instead of assuming the platform protects it (1.12)
 ```
 
 **Admin authorization — ACE over job strings.** Community QBCore examples commonly gate admin
@@ -259,34 +341,42 @@ admin gating as MEDIUM (HIGH if the action is destructive: ban, money, item spaw
 [ ] oxmysql queries parameterized (`?` / named) — never concatenated (see 1.2)
 ```
 
-**Version floor: ox_inventory >= 2.47.6.** Pinned/vendored forks below this are exploitable. Recent
-dupe-relevant history — check the shipped version, not the README:
+### Version floors (verified against upstream releases on 2026-10-11)
 
-| Version | Security change |
-|---------|-----------------|
-| 2.46.1 | Corrected an exploit check in `swapItems` (unauthorized transfers) |
-| 2.47.0 | Stash `instance` validation, post-hook events, locks manager, extra `SetSlot`/`RemoveItem` arg validation |
-| 2.47.3 | Post-hook delays — **introduced** a dupe |
-| 2.47.6 | Fixes that dupe: atomic `swapItems` commit + no dirty state save during hooks |
+These are the oldest versions WITHOUT a known security defect. Check the shipped/vendored version in
+its `fxmanifest.lua` `version` field, not the README. Anything below the floor is a finding — HIGH for
+dupe/crash defects, MEDIUM otherwise — and a vendored copy is worse than a dependency because it never
+updates. Re-verify against the repository at review time when you can; these move.
 
-Flag any resource vendoring/bundling its own copy of ox_inventory (or pinning `2.47.0`–`2.47.5`) as
-HIGH — a stale embedded copy is a dupe waiting to happen.
+| Component | Floor | Why (fix that set the floor) |
+|-----------|-------|------------------------------|
+| `ox_inventory` | **2.48.0** (2026-10-03) | Client-supplied trunk/glovebox id rejected; raw string vehicle ids blocked; item use/ammo unload while already using an item (dupe). Earlier floors: 2.47.6 swap dupe, 2.47.7 stock race, 2.47.8 fractional counts |
+| `ox_lib` | **3.40.0** (2026-10-03) | Server callbacks now reject replies from a player other than the one asked (1.11). **3.32.0** fixed the progress-prop replication crash that let a cheater crash every nearby player |
+| `es_extended` (ESX) | **1.16.0** (2026-10-11) | Negative balance via `removeAccountMoney`, pickup dupe race, `giveammo` validation, `chardel` usable by any user |
+| `qbx_core` (Qbox) | **1.24.0** (2026-08-22) | JSON-path SQLi in `SearchPlayers` (#748), NaN/inf money (#752), forgeable QB-bridge client callbacks (#754), character limit and client-chosen unique ids (#750), discord/IP bans not enforced on connect (#751) |
+| txAdmin | **8.1.0** (2026-06-03) | Hardened legacy template rendering and script constants |
 
-**`ox_lib` also carries a security floor:** a crash vulnerability exploitable to crash *nearby
-players*, leaving no server-side trace, was fixed in the maintained line. Griefing with no logs is
-easy to misdiagnose as instability — if players report random crashes near specific individuals,
-check the ox_lib version before hunting the resource.
+Flag any resource vendoring/bundling its own copy of a component below its floor as HIGH.
 
-> **Version numbers do not compare across trees.** The ox resources exist in an active
-> `overextended` tree and an archived `CommunityOx` fork whose numbering diverged. Establish which
-> tree the deployed copy came from before citing any floor, and check the repository at review time
-> rather than trusting a number from memory — see `checks/compatibility.md` 4.6a.
+**`ox_lib` crash, the version that matters:** a cheater could replicate unlimited progress-bar props
+through a player state bag and crash everyone in sync range, with no server-side trace (fixed in
+3.32.0, Nov 2025; now capped by `ox:progressPropLimit`, default 2). Griefing with no logs is easy to
+misdiagnose as instability — if players report crashes near specific individuals, check this first.
+
+> **ox lineage — the versions DO compare.** `overextended/ox_lib` stopped at 3.30.6 (Apr 2025), the
+> `CommunityOx` fork shipped 3.31.x–3.32.3, and overextended resumed at **3.32.5 (Apr 2026) with the
+> fork's fixes merged**; CommunityOx was then archived (read-only). So the version line is continuous:
+> a 3.32.x from CommunityOx is simply old. What matters is the origin — a copy still pointing at the
+> archived CommunityOx repo for updates will never receive another fix (`checks/compatibility.md` 4.6a).
 
 Reference: [ox_inventory security](https://github.com/overextended/ox_inventory/security), [releases](https://github.com/overextended/ox_inventory/releases), [coxdocs server functions](https://coxdocs.dev/ox_inventory/Functions/Server).
 
 ## 1.10 NUI Callback Trust (CRITICAL)
 
-NUI callbacks are POST requests to `localhost:13172` — forgeable via browser DevTools or any local HTTP client.
+An NUI callback is an HTTP request from the CEF frame to `https://<resourceName>/<callbackName>`.
+Anything that runs JavaScript in a NUI frame — the player's own devtools or executor, or an XSS in any
+resource — can send it with arbitrary data. `nui_callback_strict_mode` blocks only the cross-resource
+case (1.5); treat every callback payload as client input.
 
 ```
 [ ] Callbacks send only intent (item ID, action name), NEVER prices/amounts
@@ -297,12 +387,36 @@ NUI callbacks are POST requests to `localhost:13172` — forgeable via browser D
 [ ] No callback triggers server actions without additional server validation
 ```
 
+## 1.11 Callback Request/Response Binding (HIGH)
+
+Callback systems let the server ask a client something and wait for the answer
+(`lib.callback.await(name, playerId)`, `QBCore.Functions.TriggerClientCallback`,
+`ESX.TriggerClientCallback`, hand-rolled `pending[id] = cb` tables). The reply arrives as a net event,
+so **any client can send it**. If the pending entry is keyed only by callback name or by a guessable
+counter, player B can answer the question the server asked player A — supplying A's "inventory",
+"position", "has item" or "confirmed" result.
+
+```
+[ ] Pending entries keyed by the TARGET player as well as a unique request id, and the reply is
+    rejected unless `source` equals the player that was asked
+[ ] Composite keys use a delimiter (`('%s:%s'):format(src, id)`), never `name .. src` (collisions)
+[ ] Request ids not guessable or reusable; entry deleted on first reply and on timeout
+[ ] Pending entries cleaned on `playerDropped` (and, on Enhanced, before an id is reused — 1.26)
+[ ] The reply is still CLIENT INPUT: a client asked "do you have item X?" will lie. Never base an
+    authorization or economy decision on a client callback answer
+[ ] Server->client callbacks have a timeout so a client that never answers cannot hang a server flow
+```
+
+Real 2026 fixes of exactly this class: ox_lib 3.40.0 (replies validated against the asked player),
+qbx_core's QB bridge (#754, callbacks keyed by name only — "any client can fulfil any pending
+callback"), and ESX's Sept 2026 callback key/validation rework.
+
 ## 1.12 State Bag Exploitation (CRITICAL)
 
 ```
 [ ] AddStateBagChangeHandler checks `replicated` param (reject client-set for sensitive data)
 [ ] Sensitive state (admin, money, inventory, job) only set server-side
-[ ] State bag payload size < 16KB (prevent crash via oversized payloads)
+[ ] Handler enforces its own payload cap (e.g. < 16 KB) before acting — the platform limiter is per-client throughput, not a per-value schema
 [ ] State bag changes rate-limited server-side
 [ ] No trusting client-replicated state for permission checks
 [ ] Resource does not BREAK under `sv_stateBagStrictMode true` — i.e. it never relies on the
@@ -310,9 +424,12 @@ NUI callbacks are POST requests to `localhost:13172` — forgeable via browser D
 [ ] Handler tolerates the entity not existing yet / being gone (no unguarded native calls on it)
 ```
 
-**`sv_stateBagStrictMode` — the first-class mitigation.** When enabled, only the server may modify
-networked entity and player state bags; the network owner of a replicated entity loses write access.
-This kills client-forged state at the platform layer instead of per-resource.
+**`sv_stateBagStrictMode` — the first-class mitigation** (server 12739+). When enabled, only the
+server may modify networked entity and player state bags; the network owner of a replicated entity
+loses write access. This kills client-forged state at the platform layer instead of per-resource.
+Current ox_lib prints a security warning at boot when it is off. It breaks frameworks that write
+player state from the client (stock QBCore), so on those servers per-handler validation is the only
+control.
 
 ```cfg
 setr sv_stateBagStrictMode true
@@ -322,17 +439,17 @@ Audit implication: recommend it, and check whether the resource would still work
 resource that sets `Entity(veh).state.fuel` **from the client** and expects the server to read it back
 is both insecure and about to break — flag it and move the write server-side.
 
-State bag flood/oversize crash (still valid: 100+ bags with ~1MB payloads networked to nearby
-players = server crash, [citizenfx/fivem#2361](https://github.com/citizenfx/fivem/issues/2361)).
-Full rate-limiter set — the skill previously listed only the first pair:
-```cfg
-set rateLimiter_stateBag_rate 75
-set rateLimiter_stateBag_burst 125
-set rateLimiter_stateBagFlood_rate 150
-set rateLimiter_stateBagFlood_burst 175
-set rateLimiter_stateBagSize_rate 131072
-set rateLimiter_stateBagSize_burst 262144
-```
+State bag flood/oversize crash ([citizenfx/fivem#2361](https://github.com/citizenfx/fivem/issues/2361):
+many bags with large payloads networked to nearby players crashed servers). FXServer now enforces three
+per-client limiter families **by default** — `stateBag` 75/s burst 125, `stateBagFlood` 150/175,
+`stateBagSize` 128 KiB/s burst 256 KiB (defaults hard-coded in `StateBagPacketHandler.cpp`). Do not
+"recommend" setting them to those values; that is a no-op. Report a server.cfg that RAISES any of them
+(usually done to silence warnings from a chatty resource — fix the resource instead).
+
+The platform limits rate and size per client; it does not know what a value *means*. A resource
+that turns a client-written value into world effects (props, particles, attachments, sounds on every
+nearby client) is a crash amplifier even under the limits — the ox_lib progress-prop crash (1.9) was
+exactly that.
 
 **Enhanced semantics change:** state bag change callbacks only fire when the entity actually exists,
 and replicated values must be set explicitly. Code that assumed a handler would fire for a
@@ -349,14 +466,22 @@ not-yet-streamed entity silently stops running. Flag it as a migration break, no
 [ ] No IP addresses or private network info in client code
 [ ] OAuth tokens / session tokens not exposed client-side
 [ ] Config files with secrets listed in server_scripts only
+[ ] No secrets in `GlobalState`, `Player(src).state` or replicated entity state — replicated state
+    is readable by every client (a cheat menu dumps it)
+[ ] Secrets set with plain `set`: `setr` replicates to clients (F8) and `sets` publishes to the public
+    `/info.json` on the game port
+[ ] Client-bound data minimized: everything sent with `TriggerClientEvent` / state bags is readable
+    by the receiving cheater. Broadcasting every player's coords, job, identifiers or stash contents
+    to all clients (`-1`) is an ESP / police-tracking feed, even if the UI only shows part of it
 ```
 
 ## 1.13b Player Data, Logging & Privacy (HIGH)
 
-Not every breach is a backdoor. The largest FiveM player-data incident of 2026 (disclosed Jan–Feb,
-~64.6k usernames and IP addresses, Spanish/LATAM communities worst hit) came from **centralized
-logging left accessible** — ordinary resources doing ordinary logging, aggregated and unprotected.
-Audit logging as a data-handling surface, not as a feature.
+Not every breach is a backdoor. In January 2026 researchers found an unsecured Elasticsearch instance
+holding ~820,000 records compiled from the logs of multiple FiveM role-play servers run by separate
+teams (Spanish-speaking communities prominent), still receiving live entries — ordinary resources
+doing ordinary logging, aggregated into one place and left open. Audit logging as a data-handling
+surface, not as a feature.
 
 ```
 [ ] Resource logs the MINIMUM identifying data needed. Player name for a moderation log is
@@ -374,6 +499,9 @@ Audit logging as a data-handling surface, not as a feature.
     aggregation is what turned the 2026 incident from local to mass
 [ ] No player data in publicly readable locations (web-served directories, NUI-accessible files)
 [ ] Chat/PM content not logged verbatim unless the operator explicitly requires it
+[ ] Player-controlled text (name, chat, report reason) sent to Discord is neutralized: set
+    `allowed_mentions = { parse = {} }` in the payload and escape markdown — otherwise a player
+    named `@everyone` pings the whole staff server, and crafted names forge log lines
 ```
 
 **Convar hygiene reminder:** a webhook URL set with `setr` is readable by every connected client
@@ -392,6 +520,10 @@ server posts there.
 [ ] Integer overflow: amounts checked against reasonable bounds (not just positive)
 [ ] Floating-point: money calculations use integer cents, not decimal
 [ ] math.random seeded properly if used for security-relevant decisions (it shouldn't be)
+[ ] Restricted voice/radio channels enforced server-side (pma-voice: `exports['pma-voice']:addChannelCheck`
+    on the server). A client-side job check on the radio UI lets anyone tune into police channels
+[ ] Character creation enforces the slot limit server-side and generates unique ids (phone, account,
+    citizenid) on the server — never accepts them from the client table (qbx_core #750)
 ```
 
 ## 1.15 Server Game Events (HIGH — only if resource handles entities/combat)
@@ -403,11 +535,23 @@ server posts there.
 [ ] clearPedTasksEvent: cancelled (prevents handcuff breaking)
 [ ] ptFxEvent: rate limited (prevents particle spam crash)
 [ ] fireEvent: rate limited and distance-validated
+[ ] Game-event handlers are O(1) and cheap: count per `sender`, CancelEvent past a threshold, and do
+    heavy work (logging, DB, webhooks) out of band — never per event
 ```
+
+**There is no core rate limit on game events.** Net events and state bags have platform limiters;
+`weaponDamageEvent` and friends do not. In Sept 2026 a publicly sold menu sent ~15,000
+`weaponDamageEvent`s per second from one client and hung the server main thread until the watchdog
+restarted it — with every script handler reduced to an early return, the dispatch alone saturated it
+([citizenfx/fivem#4239](https://github.com/citizenfx/fivem/issues/4239), open). A resource cannot fix
+the dispatch cost, but a resource whose handler does real work per event multiplies it. Flag expensive
+game-event handlers as CRITICAL (DoS amplifier), and recommend dropping the offending client
+(per-sender counter + `DropPlayer`) rather than only cancelling.
 
 ## 1.16 Hostile Client / Cheat-Menu Resistance (CRITICAL)
 
-Cheat menus with a built-in Lua executor (Eulen, redENGINE, Lynx, TZX, Hammafia) let any connected player call `TriggerServerEvent` / `TriggerLatentServerEvent` with any event name and any payload, enumerate/dump every event a resource registers, and strip client-side checks. Audit every server net event AS IF an attacker is calling it directly from the console.
+Cheat menus with a built-in Lua executor (Eulen, redENGINE, Lynx, TZX, Hammafia, and the 2026 crop
+named in public crash reports such as "Vanity" and "Shark") let any connected player call `TriggerServerEvent` / `TriggerLatentServerEvent` with any event name and any payload, enumerate/dump every event a resource registers, and strip client-side checks. Audit every server net event AS IF an attacker is calling it directly from the console.
 
 ```
 [ ] Every sensitive server action re-derives authorization server-side (job, group, money, ownership) — NEVER trusts a client-sent isAdmin/job/amount flag
@@ -440,7 +584,7 @@ Split every cheat category by who owns the fix:
 | Godmode / invincibility | **Script** (server validates health/`weaponDamageEvent`) + AC backup |
 | Money / item / weapon spawn | **Script** (server-authoritative amounts, 1.3 / 1.10) |
 | Illegal entity / vehicle spawn | **Script** (`entityCreating`, 1.15) + AC behavioral |
-| Event trigger forgery / money events | **Script** (server validation + `source ~= 65535`, 1.1 / 1.16) |
+| Event trigger forgery / money events | **Script** (server validation, internal events not net-registered, 1.1 / 1.16 / 1.25) |
 | Teleport/heal via resource events | **Script** (state + proximity validation, 1.7 / 1.16) |
 | State bag flooding / crash | **Script + convars** (1.12) |
 | Lua executor injection itself | **Runtime AC** (process/HWID) |
@@ -481,15 +625,18 @@ A single malicious client can crash the whole server or nearby players. These ar
 [ ] No server PlaySound / particle / explosion triggered directly from client-controlled params without rate limit + distance cap (1.15)
 [ ] Every DB-touching net event rate-limited (flood → DB exhaustion)
 [ ] Recursive/self-retriggering events guarded (no event handler that re-emits itself unconditionally)
+[ ] Game-event handlers cheap and per-sender bounded (1.15 — there is no platform limiter for them)
+[ ] Client-written values never turned into unbounded world effects on other clients (1.12)
 ```
 
-**Undisclosed crash vectors are a standing risk.** New client-side crash methods are reported
-regularly and are deliberately not detailed publicly while triage is open (e.g.
-[#3722](https://github.com/citizenfx/fivem/issues/3722), open, method withheld). A static audit
-cannot enumerate these. When a server is being hardened, the durable control is **artifact
-currency** — run a recommended FXServer build and update within about a week of release, because
-crash vectors are patched platform-side. State that explicitly rather than implying the resource
-audit covers it.
+**Undisclosed crash vectors are a standing risk.** New client crashers keep appearing and are
+deliberately not detailed publicly while triage is open ([#3722](https://github.com/citizenfx/fivem/issues/3722),
+[#4213](https://github.com/citizenfx/fivem/issues/4213), Sept 2026 remote crashers on b3258 that bypass
+entity lockdown and request-control filtering). A static audit cannot enumerate these. The durable
+control is **artifact currency**: Cfx supports a recommended build for 6 weeks after the next
+recommended release (latest builds: 2 weeks); end-of-life builds can be blocked from joining and
+builds older than 3 months are hidden from the server browser. State that explicitly rather than
+implying the resource audit covers it.
 
 References: [Cfx state bags](https://docs.fivem.net/docs/scripting-manual/networking/state-bags/), [state bag rate-limit issue #2361](https://github.com/citizenfx/fivem/issues/2361), [scenario crash #3675](https://github.com/citizenfx/fivem/issues/3675), [server commands / convars](https://docs.fivem.net/docs/server-manual/server-commands/).
 
@@ -505,6 +652,10 @@ or nobody does. Audit any resource that hooks this phase (queue, whitelist, ban,
 [ ] Ban/whitelist lookups match on MULTIPLE identifiers, not one. A single-identifier ban is
     defeated by any HWID spoofer; combine license + fivem + discord + Cfx token + IP history
 [ ] Identifier read server-side via GetPlayerIdentifiers(src) — never accepted from the client
+[ ] Identifiers captured BEFORE the first await in `playerConnecting` (the global `source` changes
+    across the yield; qbx_core fixed exactly this in Sept 2026)
+[ ] Platform floor considered: `sv_authMaxVariance 1` + `sv_authMinTrust 5` rejects identities that
+    are only an IP address (license and steam providers are trust 5 / variance 1 in FXServer)
 [ ] Every deferral path terminates: `deferrals.done()` or `deferrals.done(reason)` on EVERY branch,
     including error/exception paths. A DB error that skips `done()` hangs the connection forever
 [ ] Async work inside deferrals is awaited/guarded with a timeout — a stalled query becomes a
@@ -574,6 +725,13 @@ Treat every handler as an unauthenticated public API endpoint on a game server.
 [ ] Endpoint existence is intentional: a debug/test handler left in a release is a finding
 ```
 
+**Platform context (verify for the build in scope):** the Enhanced server documents a
+`res_http_handler` limiter (10/s, burst 25) in front of resource handlers; no equivalent is
+documented for Legacy. Either way it is a coarse flood brake, not authentication. `sv_requestParanoia`
+can block proxy-relayed floods on the shared HTTP listener. The listener also serves `/players.json`,
+whose identifier payload now requires `sv_playersToken` — a resource handler that re-exposes player
+identifiers undoes that.
+
 **Discovery note for the report:** handlers are enumerable by resource name, and resource names are
 not secret. Do not accept "nobody knows the URL" as a control — that is the same obscurity argument
 rejected in 1.16.
@@ -629,3 +787,37 @@ token** on the server and make an **external API a dependency of your permission
 **Report framing:** a Discord-role permission system means your in-game admin boundary is only as
 strong as a third-party API and one token. That is an acceptable trade only if it fails closed and
 the token is not replicated to clients.
+
+## 1.25 Internal Events Exposed to the Network (HIGH)
+
+Many events are meant to be fired only by the server or by another resource with `TriggerEvent`, yet
+resources register them with `RegisterNetEvent` (often copied from a client example). That one word
+makes them callable by every client with any payload.
+
+```
+[ ] txAdmin integration events (`txAdmin:events:playerBanned`, `...:playerKicked`,
+    `...:scheduledRestart`, `...:serverShuttingDown`, `...:playerHealed`, ...) handled with
+    AddEventHandler only — txAdmin's own docs use AddEventHandler. As a net event, a cheater can fake
+    a restart warning, a heal, or a "ban" that your resource acts on
+[ ] Framework lifecycle events on the SERVER (player loaded/unloaded, job set, money changed)
+    registered with AddEventHandler, not RegisterNetEvent
+[ ] Resource-to-resource "internal" events not net-registered; if they must be, they re-validate
+    exactly like 1.1
+[ ] Client-side handlers that only the server should fire check `if source ~= 65535 then return end`
+```
+
+## 1.26 Player ID Reuse (HIGH on Enhanced)
+
+On Legacy, server ids only ever increase. **On Enhanced, ids are released on disconnect and reused**
+(Cfx: "subject to change"). Every table keyed by `source` that is not cleared in `playerDropped` is
+then inherited by the next player who receives that id: an admin flag, an open stash lock, a pending
+callback, an "already verified" connection state, a duty status.
+
+```
+[ ] Every source-keyed table cleared in playerDropped (cleanup 3.1) — on Enhanced this is a security
+    control, not hygiene
+[ ] Authorization never cached by server id alone; cache by a stable identifier (license) and
+    re-derive on join, or clear on drop
+[ ] Long-lived references (timers, pending callbacks, delayed rewards) re-check that the id still
+    belongs to the same player (compare the stored license) before acting
+```
