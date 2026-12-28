@@ -19,7 +19,7 @@
 [ ] nui_callback_strict_mode 'true' if NUI is used — and exactly ONE ui_page declared, or the
     client silently ignores the opt-in (security 1.5)
 [ ] Server-side JS resources: `node_version '22'` only matters on pre-Feb-2026 artifacts (current
-    servers run all JS on bundled Node 22 regardless; malware M.15d)
+    servers run all JS on a bundled Node 22 or later regardless; malware M.15d)
 [ ] No dotfile script entries and no entries hidden behind long whitespace runs or block comments
     (malware M.9 hidden-injection variant)
 ```
@@ -96,8 +96,8 @@ Lua 5.3 is gone: Legacy runs every script on 5.4, **Enhanced runs Lua 5.5**.
 [ ] Bitwise operators (& | ~ << >>) used instead of bit32 library
 [ ] goto/labels used appropriately
 [ ] String library differences handled
-[ ] No assignment to a `for` loop variable (`for i = 1, n do i = i + 1 end`). Lua 5.5 makes them
-    read-only, so the file fails to COMPILE on Enhanced and none of its handlers exist, including any
+[ ] No assignment to a `for` control variable (`i` in `for i = 1, n`, `k` in `for k, v in pairs(t)`;
+    `v` is still writable). Lua 5.5 makes it read-only, so the file fails to COMPILE on Enhanced and none of its handlers exist, including any
     security check it held. Copy to a local first
 [ ] Metatables used with `<=` / `>=` define `__le`. The 5.3 fallback that derived it from `__lt` was
     removed from Legacy in Oct 2026 and does not exist in 5.5
@@ -271,7 +271,7 @@ the server runs — several findings change meaning between them.
 
 ### 4.9b Breaking changes that need code or config edits
 ```
-[ ] Lua is **5.5**: assigning to a `for` loop variable is a compile error (4.4)
+[ ] Lua is **5.5**: assigning to a `for` control variable is a compile error (4.4)
 [ ] Manifest keys are read more loosely: `server_scripts 'x.lua'` (plural key, bare string) is ignored
     on Legacy but EXECUTED on Enhanced. A file that looked dead in review may run after migrating
 [ ] `GetResourceState` answers `loaded` where Legacy answers `starting` (inside `onResourceStarting`)
