@@ -39,7 +39,7 @@ Why: encapsulation, testability, no namespace pollution. The #1 quality lever.
 [ ] Shared entity/player state uses statebags (Entity().state / Player().state / GlobalState)
     rather than manual `for _, id in GetPlayers() do TriggerClientEvent(...)` broadcast loops
 [ ] Server is authority for persistent/economic/permission state; client only for visual/ephemeral
-[ ] State bag change handlers check `replicated` for sensitive keys
+[ ] State bag change handlers check `source` for sensitive keys (security 1.12)
 ```
 
 ## 5.5 Proximity & threads (HIGH — overlaps performance)
@@ -71,7 +71,7 @@ Why: encapsulation, testability, no namespace pollution. The #1 quality lever.
 
 ## 5.8 Manifest & structure (LOW)
 ```
-[ ] fx_version 'cerulean', lua54 'yes', version/author/description declared
+[ ] fx_version 'cerulean', version/author/description declared
 [ ] Single entrypoint per side + files{} for require-loaded modules (no fragile ordered lists)
 [ ] No wildcard EXECUTABLE script includes (server_scripts { '*.lua' })
 [ ] Optional companions integrated behind GetResourceState(...) (graceful degradation)

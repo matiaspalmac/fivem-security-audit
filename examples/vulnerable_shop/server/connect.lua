@@ -54,12 +54,12 @@ AddEventHandler('vshop:report', function(count, text)
     print(('report len %d'):format(#out))
 end)
 
--- BUG[SEC-1.12]: trusts a client-replicated state bag for an authorization decision
+-- BUG[SEC-1.12]: trusts a client-writable state bag for an authorization decision
 AddStateBagChangeHandler('vshop_vip', nil, function(bagName, _, value)
     if value then
         local ply = GetPlayerFromStateBagName(bagName)
         if ply and ply > 0 then
-            TriggerClientEvent('vshop:grantVip', ply)  -- BUG: `replicated` never checked
+            TriggerClientEvent('vshop:grantVip', ply)  -- BUG: writer (4th argument) never checked
         end
     end
 end)

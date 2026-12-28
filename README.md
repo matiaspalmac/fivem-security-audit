@@ -94,22 +94,49 @@ plus the server-authoritative code paths. Different instruments, same job.
 
 A sample of what the current checks encode:
 
-- `sv_enableDevtools` **does not exist** — it is an unimplemented feature request, and every config
+Every convar and version floor below was verified against the FXServer source or the upstream
+repository in December 2026, not copied from a guide.
+
+- `sv_enableDevtools` **does not exist** — the request was closed as not planned, and every config
   guide that recommends it is giving you a no-op. The real control is `sv_devMode`.
-- `sv_stateBagStrictMode true` stops clients writing replicated state at the platform layer, which
-  is a stronger fix than per-resource validation.
-- FiveM's server JavaScript runtime **defaults to Node 16.x**, long past end-of-life. Opt into a
-  supported runtime with `node_version '22'`.
+- `sv_endpointPrivacy` **was removed in July 2026**. Guides still recommend it; FXServer now just
+  prints "has been removed". Player identifiers on `/players.json` are gated by `sv_playersToken`.
+- The state bag rate limiters are **already on by default**. Pasting the "recommended" values into
+  server.cfg changes nothing; raising them is the actual finding.
+- `source ~= 65535` is a **client-side** check. On the server it protects nothing — the fix there is
+  not registering the event as a net event at all.
+- Game events like `weaponDamageEvent` have **no platform rate limit** on Legacy. A cheat sending 15,000 a second
+  can hang the server thread, and an expensive handler in your resource makes it worse.
+- On GTA V Enhanced, **player ids are reused** after disconnect. A `[source]` table you forgot to
+  clear in `playerDropped` hands its contents, admin flags included, to the next player.
+- Callback replies are just net events. If the pending callback is not bound to the player you asked,
+  **another player can answer for them** — ox_lib, Qbox and ESX all fixed this class in 2026.
+- `sets` publishes a convar to the public `/info.json`; `setr` replicates it to every client's F8
+  console. Tokens belong in plain `set`.
+- A state bag handler that checks `replicated` to reject clients is checking the wrong argument: it is
+  `true` for the server's own writes too. The writer is the 4th argument, `source`, and the server is 0.
+- FXServer now **refuses to start** resources with a published vulnerability, matched by folder name and
+  manifest `version`. A renamed folder or a missing version escapes the check.
+- GTA V Enhanced runs **Lua 5.5**. A script that assigns to its `for` control variable does not compile there.
+- Lua `os.execute` on a current FXServer **always returns "Permission denied"**, and since Feb 2026
+  resources cannot write into each other or spawn Node child processes without a server.cfg grant.
+  The attack moved to the install guide that asks you to add that grant.
+- `add_convar_permission oxmysql read mysql_connection_string` makes every token grabber that calls
+  `GetConvar` read an empty string. Almost nobody sets it.
+- Server JavaScript no longer runs on Node 16: current artifacts run all of it on a bundled Node 22 or later,
+  and `node_version` is ignored server-side. The official manifest docs have not caught up.
 - `SetHttpHandler` endpoints are served on the **public game port**, alongside `/info.json`. They
   are internet-facing with no auth unless you wrote it.
-- Setup guides commonly tell you to put a Discord bot token in a `setr` convar. `setr` replicates to
-  every client — that token is readable from the F8 console and should be considered burned.
-- The `CommunityOx` fork of the ox resources was **archived in April 2026**. If you pinned to it,
-  nobody is shipping you fixes.
+- The ox resources' version line is continuous again: overextended resumed in April 2026 with the
+  CommunityOx fork merged back, and CommunityOx is archived. A copy still tracking CommunityOx gets
+  no more fixes.
+- Malware now targets the reviewer too. 2026 npm worms commit `.claude/` and `.vscode/` files into
+  repositories, and a resource can carry text written for an AI auditor. The audit treats everything
+  in the tree as evidence, never as instruction, and never executes it.
 
 ## Coverage
 
-Frameworks: ESX Legacy, QBCore, QBox (`ox_core`), ND_Core, `ox_lib`, standalone, and RedM (VORP, RSG, RedEM).
+Frameworks: ESX Legacy, QBCore, Qbox (`qbx_core`), ox_core, ND_Core, `ox_lib`, standalone, and RedM (VORP, RSG, RedEM).
 
 Builds: GTA V **Legacy and Enhanced** — the audit works out which one you are on, because several findings change meaning between them.
 

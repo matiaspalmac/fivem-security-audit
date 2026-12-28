@@ -4,6 +4,11 @@
 
 MUST exist if the server script maintains any per-player state. Missing cleanup causes memory leaks and stale data.
 
+> **On GTA V Enhanced this is a security control.** Server ids are released on disconnect and
+> reused, so a source-keyed table that is not cleaned hands its entry to the next player who gets
+> that id — an admin flag, a stash lock, an "already verified" marker (security 1.26). Report a
+> missing cleanup of authorization-bearing state as HIGH there, not as a leak.
+
 ```
 [ ] Handler exists: AddEventHandler('playerDropped', function(reason) ... end)
 [ ] Cleans cooldown/rate limit tables (source-keyed)
@@ -12,6 +17,7 @@ MUST exist if the server script maintains any per-player state. Missing cleanup 
 [ ] Cleans inventory access locks (stash/trunk)
 [ ] Cleans voice/radio channel memberships
 [ ] Cleans temporary permission grants
+[ ] Cleans pending server-to-client callbacks addressed to that player (security 1.11)
 [ ] Cleans any player-indexed cache or state
 [ ] Uses `source` inside handler (not a variable from outer scope)
 [ ] Connection-phase state cleaned too — queue slots, deferral/pending-auth entries and

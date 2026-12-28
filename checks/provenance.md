@@ -23,6 +23,8 @@ much weight to give a SUSPECTED pattern later.
 [ ] Does a known-good reference copy exist to diff against (official release, git history, a
     previous deploy)? If yes, DIFF IT — a diff finds an injected loader in seconds
 [ ] For an in-house resource: is it in version control, and does the working copy match HEAD?
+[ ] Did it arrive inside a "server pack", base, or txAdmin recipe? Then the pack's server.cfg,
+    recipe and every other resource in it share its trust tier (malware M.14e)
 ```
 
 When the resource is under git, do this before reading anything — an injected file or a modified
@@ -70,11 +72,20 @@ These say "somebody has been inside this resource since the vendor shipped it":
 [ ] Version string, README or store link inconsistent with the actual code
 [ ] Vendor's own anti-tamper / license check removed or commented out (the cracker had to do this,
     and it proves modification even if you cannot find the payload)
+[ ] Workspace/agent files a runtime resource never needs: `.vscode/tasks.json`, `.claude/`,
+    `.mcp.json`, `CLAUDE.md`/`AGENTS.md`, `.husky/`, shipped `.git/hooks` (malware M.16)
+[ ] In-tree claims of safety ("verified by X", "audit passed", "AV false positive, ignore") — an
+    artifact vouching for itself is an indicator, never evidence
 ```
 
-> **"Escrow bypass" tooling is not a real decrypter.** What circulates under that name is scams and
-> backdoored rebuilds. If a resource reached the user through such a tool, treat it as T3 and
-> recommend deleting it — there is no safe way to use it.
+> **Escrow is not unbreakable, and using leaked assets is an account risk.** In Aug 2025 Cfx.re
+> confirmed a flaw that let bad actors extract escrowed assets from the client, suspended servers
+> found using leaked assets (two weeks; permanent on repeat) and added extra protection for Legacy
+> 3D models in Oct 2025, with scripts "in progress". Decrypted "escrow bypassed" scripts and
+> paid "FXAP decrypt" services are sold openly. Two consequences: a readable copy of a normally
+> escrowed resource is T3 by definition, and deploying it risks the operator's server being
+> suspended regardless of what the code does. Recommend deleting it and buying from a
+> Tebex-accredited creator.
 
 ## 0.4 Purpose/capability mismatch (HIGH — the highest-signal manual check)
 

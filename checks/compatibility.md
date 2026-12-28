@@ -4,9 +4,10 @@
 
 ```
 [ ] fx_version 'cerulean' (latest stable)
-[ ] lua54 'yes' (enables Lua 5.4 features and performance)
+[ ] `lua54 'yes'` is optional: deprecated since June 2025, every script runs on 5.4. Its absence is not
+    a finding
 [ ] game 'gta5' (or 'rdr3' if applicable)
-[ ] version declared (semantic versioning preferred)
+[ ] version declared, and true to the code that ships: Cfx advisories match on it (4.6b)
 [ ] author declared
 [ ] description declared
 [ ] File order: shared_scripts → client_scripts → server_scripts → ui_page/nui
@@ -15,7 +16,12 @@
 [ ] dependency declared for required resources (ox_lib, oxmysql, es_extended, etc.)
 [ ] No __resource.lua (deprecated — migrate to fxmanifest.lua)
 [ ] No wildcard includes (*.lua) that could load injected files
-[ ] nui_callback_strict_mode 'true' if NUI is used (build 9549+)
+[ ] nui_callback_strict_mode 'true' if NUI is used — and exactly ONE ui_page declared, or the
+    client silently ignores the opt-in (security 1.5)
+[ ] Server-side JS resources: `node_version '22'` only matters on pre-Feb-2026 artifacts (current
+    servers run all JS on a bundled Node 22 or later regardless; malware M.15d)
+[ ] No dotfile script entries and no entries hidden behind long whitespace runs or block comments
+    (malware M.9 hidden-injection variant)
 ```
 
 **Wildcard risk:**
@@ -47,6 +53,8 @@ Auto-detect pattern:
 local framework
 if GetResourceState('es_extended') == 'started' then
     framework = 'esx'
+elseif GetResourceState('qbx_core') == 'started' then
+    framework = 'qbox'      -- before qb-core: qbx_core declares `provide 'qb-core'`
 elseif GetResourceState('qb-core') == 'started' then
     framework = 'qbcore'
 elseif GetResourceState('ox_core') == 'started' then
@@ -81,19 +89,18 @@ local bridge = require(('bridge.%s'):format(framework))
 
 ## 4.4 Lua Version Compatibility (LOW)
 
-If `lua54 'yes'` is set:
+Lua 5.3 is gone: Legacy runs every script on 5.4, **Enhanced runs Lua 5.5**.
 ```
 [ ] No Lua 5.1-only patterns: unpack (use table.unpack), setfenv, getfenv
 [ ] Integer division operator (//) used correctly
 [ ] Bitwise operators (& | ~ << >>) used instead of bit32 library
 [ ] goto/labels used appropriately
 [ ] String library differences handled
-```
-
-If `lua54` is NOT set (Lua 5.1 mode):
-```
-[ ] No Lua 5.4 syntax used (integers, bitwise ops, goto)
-[ ] Recommend enabling lua54 for performance benefits
+[ ] No assignment to a `for` control variable (`i` in `for i = 1, n`, `k` in `for k, v in pairs(t)`;
+    `v` is still writable). Lua 5.5 makes it read-only, so the file fails to COMPILE on Enhanced and none of its handlers exist, including any
+    security check it held. Copy to a local first
+[ ] Metatables used with `<=` / `>=` define `__le`. The 5.3 fallback that derived it from `__lt` was
+    removed from Legacy in Oct 2026 and does not exist in 5.5
 ```
 
 ## 4.5 Deprecated Patterns (LOW)
@@ -112,11 +119,34 @@ If `lua54` is NOT set (Lua 5.1 mode):
     (`pma-voice` wraps the built-in system and is still the community standard; flag direct Mumble
     native use in resource code, and flag legacy voice resources: esx_voice, vdk_voice, mumble-voip)
 [ ] No `sv_useAccurateSends` — deprecated, replaced by `sv_syncTickRate`
-[ ] No removed convars referenced in configs or docs: `sv_protectServerEntities` (use
-    `sv_entityLockdown`), `sv_netHttp2`, `onesync_automaticResend`, `onesync_enableBeyond`,
-    `sv_enhancedHostSupport`, `sv_mumble`
-[ ] No `sv_enableDevtools` — never existed (unimplemented request); the real control is `sv_devMode`
+[ ] No removed / no-op convars referenced in configs or docs (each verified, Oct 2026):
+    - `sv_endpointPrivacy`, `sv_exposePlayerIdentifiersInHttpEndpoint` — removed July 2026 (FXServer
+      prints "has been removed"); endpoints are never exposed now, identifiers need `sv_playersToken`
+    - `sv_protectServerEntities`, `onesync_enableBeyond`, `sv_enhancedHostSupport` — compatibility
+      only, no effect (use `sv_entityLockdown`)
+    - `sv_netHttp2`, `onesync_automaticResend` — removed on Enhanced
+    - `sv_useAccurateSends` — deprecated on Enhanced, replaced by `sv_syncTickRate`
+[ ] No `steam_webApiKey` / `steam_webApiDomain` — no effect since 2026-11-04 (security 1.20)
+[ ] No `sv_enableDevtools` — never existed (request #2667 closed as not planned); the real control
+    is `sv_devMode` (Enhanced)
+[ ] No raised rate limiters (`rateLimiter_stateBag*`, `rateLimiter_netEvent*` above their defaults)
+    added to quiet a noisy resource
 ```
+
+**Verified convar reference.** Only these security-relevant convars are confirmed to exist (FXServer
+source or official Cfx docs, Dec 2026). If a server.cfg or a guide uses something else, verify it before
+repeating it: `sv_entityLockdown`, `sv_filterRequestControl`, `sv_filterRequestControlSettleTimer`,
+`sv_stateBagStrictMode`, `sv_enableNetworkedSounds`, `sv_enableNetworkedScriptEntityStates`,
+`sv_enableNetworkedPhoneExplosions`, `sv_enableNetEventReassembly`,
+`sv_netEventReassemblyMaxPendingEvents`, `sv_pureLevel`, `sv_scriptHookAllowed`, `sv_authMaxVariance`,
+`sv_authMinTrust`, `sv_pure_verify_client_settings`, `sv_kick_players_cnl_timeout_sec`,
+`sv_kick_players_cnl_update_rate_sec`, `sv_kick_players_cnl_consecutive_failures`,
+`sv_disableClientReplays`, `sv_forceIndirectListing`, `sv_requestParanoia`, `sv_playersToken`, `sv_enforceSteamAuth`,
+`sv_httpFileServerProxyOnly`, `sv_proxyIPRanges`, `sv_prometheusBasicAuthUser`/`Password`,
+`rcon_password`, `add_convar_permission`, `add_filesystem_permission`, `add_unsafe_worker_permission`,
+`add_unsafe_child_process_permission` (server.cfg commands, sandbox), `sv_devMode` (Enhanced), `sv_syncTickRate` (Enhanced), `sv_resourceFileDownloadTimeout`
+(Enhanced), `sv_enforceGameBuild`, and the `rateLimiter_<name>_rate|burst` family (`stateBag`,
+`stateBagFlood`, `stateBagSize`, `netEvent`, `netEventFlood`, `netCommand*`, `res_http_handler`, ...).
 
 ## 4.6 Resource Dependencies (LOW)
 
@@ -141,21 +171,37 @@ actually came from.
     checked at review time rather than assumed from a version number in a README
 ```
 
-**ox ecosystem specifically — verify before citing a version floor.** These resources are de-facto
-dependencies for much of the ecosystem and they have changed hands, so version numbers do NOT
-compare across trees:
+**ox ecosystem specifically — establish where the copy came from.** These resources are de-facto
+dependencies for much of the ecosystem and they have changed hands:
 
-- `overextended/*` — active, and the tree that has shipped 2026 fixes (e.g. ox_inventory 2.47.x).
-- `CommunityOx/*` — a fork created to maintain the resources after the original team archived them;
-  the **organization and its repositories were archived on 2026-04-28 and are read-only**. Its
-  version numbering diverged from upstream, so a "v3.32.1" style pin refers to that fork's line, not
-  to overextended's.
+- `overextended/ox_lib` was archived after 3.30.6 (Apr 2025).
+- `CommunityOx/*` forked to keep them maintained and shipped ox_lib 3.31.x–3.32.3 (incl. the
+  progress-prop crash fix in 3.32.0); **the organization was archived in April 2026 and is read-only**.
+- `overextended/*` resumed in April 2026 (ox_lib 3.32.5) **with the fork's fixes merged back**, and
+  has shipped all later fixes (ox_lib 3.40.0, ox_inventory 2.48.0 at the time of writing).
 
-Audit action: identify which tree the deployed `ox_lib` / `ox_inventory` / `ox_target` / `ox_core`
-came from. **A resource pinned to or vendoring the archived fork is on an unmaintained tree** —
-report it as MEDIUM (HIGH if it is `ox_inventory`, given its dupe history) and recommend moving to
-the maintained upstream. Do not assert a cross-tree version floor from memory; check the actual
-repository at review time.
+So the version numbers form one continuous line — a CommunityOx 3.32.x is simply an old version. The
+risk is the update channel: a copy that still tracks the archived CommunityOx repositories will never
+receive another fix. Report that as MEDIUM (HIGH for `ox_inventory`, given its dupe history) and
+compare the shipped version against the floors in security 1.9.
+
+### 4.6b Cfx resource advisories (HIGH — the server itself blocks these)
+
+Since late 2026 FXServer downloads a list of resources with known vulnerabilities, warns when one is
+installed, and later refuses to start it (critical: 7 days after publication, high: 30 days). Entries
+match on the **resource folder name plus the manifest `version`**.
+
+```
+[ ] No installed resource matches a published advisory. On a current Legacy build run
+    `resource_advisories list` in the server console, or read the public feed:
+    https://gss.cfx-services.net/v1/public/advisories
+[ ] Renamed folders and vendored copies checked by hand: neither matches the feed, so the server stays
+    silent about them
+[ ] `version` in the manifest is present and honest. A missing version cannot be matched, and one
+    edited to silence the warning is a finding by itself (HIGH)
+```
+Published as of 2026-12-28: `wk_wars2x` < 1.3.2 (CRITICAL, XSS on other players) and `ox_lib`
+>= 3.18.0 < 3.37.2 (MEDIUM, crashes nearby players).
 
 ## 4.7 Escrow & Asset Protection (MEDIUM)
 
@@ -164,11 +210,10 @@ FiveM/RedM Asset Escrow encrypts source into `.fxap`; escrowed files are **unrea
 ```
 [ ] If `.fxap` present / source encrypted → report escrowed files as UNAUDITED, not "clean"
 [ ] escrow_ignore directive lists the files that SHOULD remain readable (config, locales) — audit those
-[ ] lua54 'yes' is required for escrow (its absence on a "protected" resource is suspicious)
 [ ] Entitlement: resource needs the buyer's CFX account; a leaked/cracked escrow (decrypted source where escrow is expected) is a piracy/tamper red flag
 [ ] Trust boundary: an escrowed resource is only as safe as its vendor — recommend buying from the official Tebex/keymaster, not leak sites
-[ ] Escrow has NOT shipped on the Enhanced build — a resource sold as "escrow protected" cannot be
-    protected there yet. If a server is migrating to Enhanced, escrowed paid resources are a
+[ ] Escrow is "not implemented yet" on the Enhanced build (Cfx, Oct 2026) — a resource sold as
+    "escrow protected" cannot be protected there yet. If a server is migrating to Enhanced, escrowed paid resources are a
     blocking dependency, not a detail
 ```
 
@@ -219,10 +264,22 @@ the server runs — several findings change meaning between them.
 [ ] HTTP/2 (`sv_netHttp2`) removed
 [ ] Server ImGui removed; DevCon ports 29200/29300 gone; `+set moo 31337` no longer works
 [ ] Dev tools require `sv_devMode true` SERVER-side (caps the server at 8 slots) — no client command
+[ ] Remote Console (formerly DevCon, port 29200) disabled by default
+[ ] **Player ids are released on disconnect and REUSED** (Legacy only ever incremented them). Any
+    source-keyed state that survives a drop is inherited by the next player — security 1.26
 ```
 
 ### 4.9b Breaking changes that need code or config edits
 ```
+[ ] Lua is **5.5**: assigning to a `for` control variable is a compile error (4.4)
+[ ] Manifest keys are read more loosely: `server_scripts 'x.lua'` (plural key, bare string) is ignored
+    on Legacy but EXECUTED on Enhanced. A file that looked dead in review may run after migrating
+[ ] `GetResourceState` answers `loaded` where Legacy answers `starting` (inside `onResourceStarting`)
+    or `stopped`. Security code that compares against those exact strings silently stops working
+[ ] `nui_callback_strict_mode` is ON by default (blocked calls get a 403), so cross-resource NUI
+    callbacks break. The fix is an export; `nui_callback_strict_mode 'false'` is a finding
+[ ] Handshake key (`generate_handshake_key` / `load_handshake_key`) kept private and never stored
+    inside a resource folder
 [ ] Resource builders NO LONGER SUPPORTED — a resource relying on yarn/webpack builders at runtime
     breaks. Ship a prebuilt bundle instead. (Security upside: this removes the *_builder.js
     injection vector on Enhanced — see malware M.14b — but it stays live on Legacy)
@@ -230,15 +287,17 @@ the server runs — several findings change meaning between them.
     Mono-compiled assemblies will not load at all
 [ ] C# resources ship a compiled `.dll`, which is **unreadable to this audit** — apply the
     UNAUDITED rule (same as escrow and minified bundles). Audit the C# SOURCE if it is present;
-    if only the assembly ships, say so rather than implying coverage
+    if only the assembly ships, say so rather than implying coverage. Server-side C# is also
+    outside the script sandbox (malware M.15d), so an unreadable server `.dll` is high risk
 [ ] Key-value store files must be migrated (migration script provided) — resources using KVP
     server-side need the migration run, or data is lost
 [ ] Remote command output requires an explicit `PrintRemoteCommandLog()` call to be client-visible
 [ ] `endpoint_add_tcp` / `endpoint_add_udp` accept ONE endpoint each, not multiple
 [ ] State bag callbacks fire only when the entity exists; replicated values must be set explicitly
     (see security 1.12) — silent no-op otherwise
-[ ] Only the latest gamebuild is supported by default; `sv_enforceGameBuild` needed for anything else
-[ ] Custom assets are NOT natively compatible — YDR/YTD/YFT/YPT/YDD must go through Alchemist
+[ ] Only the latest gamebuild is supported; `sv_enforceGameBuild 1` loads the base game without DLCs
+[ ] Custom assets are NOT natively compatible — YDR/YTD/YFT/YPT/YDD must go through Alchemist;
+    Enhanced reads a `stream_enhanced` folder when present (`stream` still works, deprecated)
 [ ] File/binary names changed: `server.7z` → `cfx-server_win_x64`, `FXServer.exe` → `cfx-server.exe`
     (startup scripts, Docker images, and monitoring configs referencing the old names break)
 ```
@@ -256,7 +315,8 @@ behavior differs even where the native still exists:
 ```
 
 New Enhanced convars worth knowing: `sv_syncTickRate` (1–120, default 60, replaces
-`sv_useAccurateSends`), `sv_resourceFileDownloadTimeout` (default 2 min), `sv_ioThreads`,
-`sv_entityLockdown full`.
+`sv_useAccurateSends`), `sv_resourceFileDownloadTimeout` (milliseconds, default 2 min),
+`sv_entityLockdown full`, and the documented connection timeouts
+`sv_clientConnectingTimeoutMilliseconds` / `sv_clientConnectedTimeoutMilliseconds`.
 
 Reference: [What's Changed in FiveM for GTAV Enhanced](https://docs.fivem.net/docs/developers/legacy-vs-enhanced/).
