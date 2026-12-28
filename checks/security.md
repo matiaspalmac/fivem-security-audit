@@ -119,7 +119,7 @@ MySQL.query("SELECT * FROM users WHERE id = :id", { id = id })
 [ ] Arithmetic bounded BEFORE it is performed — see the wraparound chain below
 ```
 
-**Lua 5.4 integer wraparound is a dupe primitive.** Most FiveM resources run `lua54 'yes'`, where
+**Lua 5.4 integer wraparound is a dupe primitive.** Every FiveM script runs on Lua 5.4 or later, where
 integers are 64-bit and **overflow wraps silently by two's-complement rules — it does not error and
 does not clamp**. So the classic "validate that qty is positive" check is not enough:
 
@@ -324,6 +324,11 @@ teleporting (distance between samples vs elapsed time), is not in a vehicle/stat
 [ ] DeleteEntity only on owned/permitted entities
 [ ] Vehicle operations verify player is owner or has keys
 [ ] Entity existence checked (DoesEntityExist) before operations
+[ ] Client-reported vehicle state (mods, fuel, damage, extras) accepted only for a vehicle the player
+    is in, just left, or stands next to, never for an arbitrary netId
+[ ] Each reported property whitelisted, type-checked and bounded; health and dirt read with server
+    natives instead of from the payload. The stored row is chosen by a server-side vehicle id, not by
+    a plate or state value the client can write (qbx_core 1.25.0, Dec 2026)
 ```
 
 ## 1.9 Framework-Specific Exploits (HIGH)
@@ -366,12 +371,19 @@ database edit) inherits admin. Prefer `IsPlayerAceAllowed(src, 'group.admin' / '
 which is framework-agnostic and cannot be reached by in-game economy/job logic. Flag job-string
 admin gating as MEDIUM (HIGH if the action is destructive: ban, money, item spawn).
 
-**QBox (ox_core):**
+**Qbox (`qbx_core`):**
+```
+[ ] `exports.qbx_core:GetPlayer(source)` used for player data (never a client-sent id)
+[ ] Detection tests `qbx_core` BEFORE `qb-core`: qbx_core declares `provide 'qb-core'`, so
+    GetResourceState('qb-core') also answers 'started' on Qbox and the wrong bridge loads
+[ ] ox_inventory integration uses server exports
+[ ] Migration from QBCore checked for leftover deprecated patterns
+```
+
+**ox_core** is a separate framework, not Qbox:
 ```
 [ ] Ox.GetPlayer(source) used for player data
 [ ] ox:playerLogout handler cleans cached data
-[ ] ox_inventory integration uses server exports
-[ ] Migration from QBCore checked for leftover deprecated patterns
 ```
 
 **ND_Core:**
@@ -392,7 +404,7 @@ admin gating as MEDIUM (HIGH if the action is destructive: ban, money, item spaw
 [ ] oxmysql queries parameterized (`?` / named) — never concatenated (see 1.2)
 ```
 
-### Version floors (verified against upstream releases on 2026-10-11)
+### Version floors (verified against upstream releases on 2026-12-28)
 
 These are the oldest versions WITHOUT a known security defect. Check the shipped/vendored version in
 its `fxmanifest.lua` `version` field, not the README. Anything below the floor is a finding — HIGH for
@@ -404,10 +416,14 @@ updates. Re-verify against the repository at review time when you can; these mov
 | `ox_inventory` | **2.48.0** (2026-10-03) | Client-supplied trunk/glovebox id rejected; raw string vehicle ids blocked; item use/ammo unload while already using an item (dupe). Earlier floors: 2.47.6 swap dupe, 2.47.7 stock race, 2.47.8 fractional counts |
 | `ox_lib` | **3.40.0** (2026-10-03) | Server callbacks now reject replies from a player other than the one asked (1.11). **3.32.0** fixed the progress-prop replication crash that let a cheater crash every nearby player |
 | `es_extended` (ESX) | **1.16.0** (2026-10-11) | Negative balance via `removeAccountMoney`, pickup dupe race, `giveammo` validation, `chardel` usable by any user |
-| `qbx_core` (Qbox) | **1.24.0** (2026-08-22) | JSON-path SQLi in `SearchPlayers` (#748), NaN/inf money (#752), forgeable QB-bridge client callbacks (#754), character limit and client-chosen unique ids (#750), discord/IP bans not enforced on connect (#751) |
-| txAdmin | **8.1.0** (2026-06-03) | Hardened legacy template rendering and script constants |
+| `qbx_core` (Qbox) | **1.25.0** (2026-12-25) | Login / character creation race, vehicle props accepted for any netId, boss rights kept after losing the grade. 1.24.0 fixed JSON-path SQLi in `SearchPlayers` (#748), NaN/inf money (#752), forgeable QB-bridge client callbacks (#754), character limit and client-chosen unique ids (#750), discord/IP bans not enforced on connect (#751) |
+| other `qbx_*` | `qbx_vehicles` **1.5.0**, `qbx_vehiclekeys` **1.1.0**, `qbx_garages` **1.2.0**, `qbx_management` **1.5.0**, `qbx_smallresources` **0.3.0** (2026-12-25) | Each release is marked "important security fixes" upstream. Update them together: `qbx_garages` 1.2.0 needs `qbx_vehicles` 1.5.0 for all its fixes to work |
+| `wk_wars2x` | **1.3.2** (2026-12-15) | XSS on other players through the radar and plate reader UI (Cfx advisory, CRITICAL) |
+| txAdmin | **8.1.3** (2026-12-04) | Menu target ids and logger callers validated; 8.1.0 hardened legacy template rendering |
 
 Flag any resource vendoring/bundling its own copy of a component below its floor as HIGH.
+
+Cfx also publishes its own advisory feed that the server enforces: see compatibility 4.6b.
 
 **`ox_lib` crash, the version that matters:** a cheater could replicate unlimited progress-bar props
 through a player state bag and crash everyone in sync range, with no server-side trace (fixed in
@@ -465,7 +481,7 @@ callback"), and ESX's Sept 2026 callback key/validation rework.
 ## 1.12 State Bag Exploitation (CRITICAL)
 
 ```
-[ ] AddStateBagChangeHandler checks `replicated` param (reject client-set for sensitive data)
+[ ] AddStateBagChangeHandler checks its 4th argument, `source` (reject `source ~= 0` for sensitive data)
 [ ] Sensitive state (admin, money, inventory, job) only set server-side
 [ ] Handler enforces its own payload cap (e.g. < 16 KB) before acting — the platform limiter is per-client throughput, not a per-value schema
 [ ] State bag changes rate-limited server-side
@@ -475,6 +491,19 @@ callback"), and ESX's Sept 2026 callback key/validation rework.
 [ ] Handler tolerates the entity not existing yet / being gone (no unguarded native calls on it)
 [ ] State bag KEY names never taken from client input (`Player(src).state[key] = v` with a
     client-chosen `key` lets a player write `isAdmin`, `job`, or any key another resource trusts)
+```
+
+**Who wrote it: `source`, not `replicated`.** The handler signature is
+`(bagName, key, value, source, replicated)`. On a running server a client write arrives with that
+player's id in `source`, and a server write with `source = 0`. `replicated` is `true` for ordinary
+SERVER writes too, so `if replicated then return end` rejects the server's own updates and identifies
+nobody. Flag it as a broken guard.
+
+```lua
+AddStateBagChangeHandler('isVip', nil, function(bagName, _, value, source)
+    if source ~= 0 then return end   -- written by a client: ignore (and log it)
+    -- server write: safe to act on `value`
+end)
 ```
 
 **`sv_stateBagStrictMode` — the first-class mitigation** (server 12739+). When enabled, only the
@@ -594,6 +623,11 @@ server posts there.
     on the server). A client-side job check on the radio UI lets anyone tune into police channels
 [ ] Character creation enforces the slot limit server-side and generates unique ids (phone, account,
     citizenid) on the server — never accepts them from the client table (qbx_core #750)
+[ ] Login, character creation and deletion hold a per-player lock across their DB calls. Two
+    overlapping requests otherwise pass the slot check twice or load two characters on one player
+    (qbx_core 1.25.0)
+[ ] Rights derived from a role are re-read from the current role on every use, never cached at grant
+    time: a demoted or fired boss must lose the menu immediately (qbx_core 1.25.0)
 ```
 
 ## 1.15 Server Game Events (HIGH — only if resource handles entities/combat)
@@ -613,8 +647,9 @@ server posts there.
     with server-side spawning, and treat population type as attacker-chosen
 ```
 
-**There is no core rate limit on game events.** Net events and state bags have platform limiters;
-`weaponDamageEvent` and friends do not. In Sept 2026 a publicly sold menu sent ~15,000
+**Legacy has no core rate limit on game events.** Net events and state bags have platform limiters;
+`weaponDamageEvent` and friends do not. (Enhanced documents `rateLimiter_netGameEvent_*` and
+`rateLimiter_netGameEventFlood_*`; establish the build target before reporting this.) In Sept 2026 a publicly sold menu sent ~15,000
 `weaponDamageEvent`s per second from one client and hung the server main thread until the watchdog
 restarted it — with every script handler reduced to an early return, the dispatch alone saturated it
 ([citizenfx/fivem#4239](https://github.com/citizenfx/fivem/issues/4239), open). A resource cannot fix
@@ -699,7 +734,7 @@ A single malicious client can crash the whole server or nearby players. These ar
 [ ] No server PlaySound / particle / explosion triggered directly from client-controlled params without rate limit + distance cap (1.15)
 [ ] Every DB-touching net event rate-limited (flood → DB exhaustion)
 [ ] Recursive/self-retriggering events guarded (no event handler that re-emits itself unconditionally)
-[ ] Game-event handlers cheap and per-sender bounded (1.15 — there is no platform limiter for them)
+[ ] Game-event handlers cheap and per-sender bounded (1.15 — Legacy has no platform limiter for them)
 [ ] Client-written values never turned into unbounded world effects on other clients (1.12)
 ```
 
@@ -730,6 +765,10 @@ or nobody does. Audit any resource that hooks this phase (queue, whitelist, ban,
     across the yield; qbx_core fixed exactly this in Sept 2026)
 [ ] Platform floor considered: `sv_authMaxVariance 1` + `sv_authMinTrust 5` rejects identities that
     are only an IP address (license and steam providers are trust 5 / variance 1 in FXServer)
+[ ] Nothing depends on a `steam:` identifier being present. `steam_webApiKey` and `steam_webApiDomain`
+    stopped working on 2026-11-04; the identifier now exists only for players who linked Steam to
+    their Cfx account, unless `sv_enforceSteamAuth true` (build 38004+) makes it mandatory. Bans,
+    whitelists, `identifier.steam:` ACEs and database keys built on it silently miss everyone else
 [ ] Every deferral path terminates: `deferrals.done()` or `deferrals.done(reason)` on EVERY branch,
     including error/exception paths. A DB error that skips `done()` hangs the connection forever
 [ ] Async work inside deferrals is awaited/guarded with a timeout — a stalled query becomes a

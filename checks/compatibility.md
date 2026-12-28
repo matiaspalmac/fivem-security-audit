@@ -4,9 +4,10 @@
 
 ```
 [ ] fx_version 'cerulean' (latest stable)
-[ ] lua54 'yes' (enables Lua 5.4 features and performance)
+[ ] `lua54 'yes'` is optional: deprecated since June 2025, every script runs on 5.4. Its absence is not
+    a finding
 [ ] game 'gta5' (or 'rdr3' if applicable)
-[ ] version declared (semantic versioning preferred)
+[ ] version declared, and true to the code that ships: Cfx advisories match on it (4.6b)
 [ ] author declared
 [ ] description declared
 [ ] File order: shared_scripts → client_scripts → server_scripts → ui_page/nui
@@ -52,6 +53,8 @@ Auto-detect pattern:
 local framework
 if GetResourceState('es_extended') == 'started' then
     framework = 'esx'
+elseif GetResourceState('qbx_core') == 'started' then
+    framework = 'qbox'      -- before qb-core: qbx_core declares `provide 'qb-core'`
 elseif GetResourceState('qb-core') == 'started' then
     framework = 'qbcore'
 elseif GetResourceState('ox_core') == 'started' then
@@ -86,19 +89,18 @@ local bridge = require(('bridge.%s'):format(framework))
 
 ## 4.4 Lua Version Compatibility (LOW)
 
-If `lua54 'yes'` is set:
+Lua 5.3 is gone: Legacy runs every script on 5.4, **Enhanced runs Lua 5.5**.
 ```
 [ ] No Lua 5.1-only patterns: unpack (use table.unpack), setfenv, getfenv
 [ ] Integer division operator (//) used correctly
 [ ] Bitwise operators (& | ~ << >>) used instead of bit32 library
 [ ] goto/labels used appropriately
 [ ] String library differences handled
-```
-
-If `lua54` is NOT set (Lua 5.1 mode):
-```
-[ ] No Lua 5.4 syntax used (integers, bitwise ops, goto)
-[ ] Recommend enabling lua54 for performance benefits
+[ ] No assignment to a `for` loop variable (`for i = 1, n do i = i + 1 end`). Lua 5.5 makes them
+    read-only, so the file fails to COMPILE on Enhanced and none of its handlers exist, including any
+    security check it held. Copy to a local first
+[ ] Metatables used with `<=` / `>=` define `__le`. The 5.3 fallback that derived it from `__lt` was
+    removed from Legacy in Oct 2026 and does not exist in 5.5
 ```
 
 ## 4.5 Deprecated Patterns (LOW)
@@ -124,6 +126,7 @@ If `lua54` is NOT set (Lua 5.1 mode):
       only, no effect (use `sv_entityLockdown`)
     - `sv_netHttp2`, `onesync_automaticResend` — removed on Enhanced
     - `sv_useAccurateSends` — deprecated on Enhanced, replaced by `sv_syncTickRate`
+[ ] No `steam_webApiKey` / `steam_webApiDomain` — no effect since 2026-11-04 (security 1.20)
 [ ] No `sv_enableDevtools` — never existed (request #2667 closed as not planned); the real control
     is `sv_devMode` (Enhanced)
 [ ] No raised rate limiters (`rateLimiter_stateBag*`, `rateLimiter_netEvent*` above their defaults)
@@ -131,14 +134,14 @@ If `lua54` is NOT set (Lua 5.1 mode):
 ```
 
 **Verified convar reference.** Only these security-relevant convars are confirmed to exist (FXServer
-source or official Cfx docs, Oct 2026). If a server.cfg or a guide uses something else, verify it before
+source or official Cfx docs, Dec 2026). If a server.cfg or a guide uses something else, verify it before
 repeating it: `sv_entityLockdown`, `sv_filterRequestControl`, `sv_filterRequestControlSettleTimer`,
 `sv_stateBagStrictMode`, `sv_enableNetworkedSounds`, `sv_enableNetworkedScriptEntityStates`,
 `sv_enableNetworkedPhoneExplosions`, `sv_enableNetEventReassembly`,
 `sv_netEventReassemblyMaxPendingEvents`, `sv_pureLevel`, `sv_scriptHookAllowed`, `sv_authMaxVariance`,
 `sv_authMinTrust`, `sv_pure_verify_client_settings`, `sv_kick_players_cnl_timeout_sec`,
 `sv_kick_players_cnl_update_rate_sec`, `sv_kick_players_cnl_consecutive_failures`,
-`sv_disableClientReplays`, `sv_forceIndirectListing`, `sv_requestParanoia`, `sv_playersToken`,
+`sv_disableClientReplays`, `sv_forceIndirectListing`, `sv_requestParanoia`, `sv_playersToken`, `sv_enforceSteamAuth`,
 `sv_httpFileServerProxyOnly`, `sv_proxyIPRanges`, `sv_prometheusBasicAuthUser`/`Password`,
 `rcon_password`, `add_convar_permission`, `add_filesystem_permission`, `add_unsafe_worker_permission`,
 `add_unsafe_child_process_permission` (server.cfg commands, sandbox), `sv_devMode` (Enhanced), `sv_syncTickRate` (Enhanced), `sv_resourceFileDownloadTimeout`
@@ -182,6 +185,24 @@ risk is the update channel: a copy that still tracks the archived CommunityOx re
 receive another fix. Report that as MEDIUM (HIGH for `ox_inventory`, given its dupe history) and
 compare the shipped version against the floors in security 1.9.
 
+### 4.6b Cfx resource advisories (HIGH — the server itself blocks these)
+
+Since late 2026 FXServer downloads a list of resources with known vulnerabilities, warns when one is
+installed, and later refuses to start it (critical: 7 days after publication, high: 30 days). Entries
+match on the **resource folder name plus the manifest `version`**.
+
+```
+[ ] No installed resource matches a published advisory. On a current Legacy build run
+    `resource_advisories list` in the server console, or read the public feed:
+    https://gss.cfx-services.net/v1/public/advisories
+[ ] Renamed folders and vendored copies checked by hand: neither matches the feed, so the server stays
+    silent about them
+[ ] `version` in the manifest is present and honest. A missing version cannot be matched, and one
+    edited to silence the warning is a finding by itself (HIGH)
+```
+Published as of 2026-12-28: `wk_wars2x` < 1.3.2 (CRITICAL, XSS on other players) and `ox_lib`
+>= 3.18.0 < 3.37.2 (MEDIUM, crashes nearby players).
+
 ## 4.7 Escrow & Asset Protection (MEDIUM)
 
 FiveM/RedM Asset Escrow encrypts source into `.fxap`; escrowed files are **unreadable** to a static audit and to runtime scanners (`LoadResourceFile` returns nothing usable).
@@ -189,7 +210,6 @@ FiveM/RedM Asset Escrow encrypts source into `.fxap`; escrowed files are **unrea
 ```
 [ ] If `.fxap` present / source encrypted → report escrowed files as UNAUDITED, not "clean"
 [ ] escrow_ignore directive lists the files that SHOULD remain readable (config, locales) — audit those
-[ ] lua54 'yes' is required for escrow (its absence on a "protected" resource is suspicious)
 [ ] Entitlement: resource needs the buyer's CFX account; a leaked/cracked escrow (decrypted source where escrow is expected) is a piracy/tamper red flag
 [ ] Trust boundary: an escrowed resource is only as safe as its vendor — recommend buying from the official Tebex/keymaster, not leak sites
 [ ] Escrow is "not implemented yet" on the Enhanced build (Cfx, Oct 2026) — a resource sold as
@@ -251,6 +271,15 @@ the server runs — several findings change meaning between them.
 
 ### 4.9b Breaking changes that need code or config edits
 ```
+[ ] Lua is **5.5**: assigning to a `for` loop variable is a compile error (4.4)
+[ ] Manifest keys are read more loosely: `server_scripts 'x.lua'` (plural key, bare string) is ignored
+    on Legacy but EXECUTED on Enhanced. A file that looked dead in review may run after migrating
+[ ] `GetResourceState` answers `loaded` where Legacy answers `starting` (inside `onResourceStarting`)
+    or `stopped`. Security code that compares against those exact strings silently stops working
+[ ] `nui_callback_strict_mode` is ON by default (blocked calls get a 403), so cross-resource NUI
+    callbacks break. The fix is an export; `nui_callback_strict_mode 'false'` is a finding
+[ ] Handshake key (`generate_handshake_key` / `load_handshake_key`) kept private and never stored
+    inside a resource folder
 [ ] Resource builders NO LONGER SUPPORTED — a resource relying on yarn/webpack builders at runtime
     breaks. Ship a prebuilt bundle instead. (Security upside: this removes the *_builder.js
     injection vector on Enhanced — see malware M.14b — but it stays live on Legacy)
