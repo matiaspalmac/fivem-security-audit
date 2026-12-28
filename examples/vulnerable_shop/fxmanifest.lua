@@ -2,7 +2,7 @@
 -- Do NOT deploy. Every issue here is deliberate; see ../EXPECTED.md.
 fx_version 'cerulean'
 game 'gta5'
--- BUG[COMPAT-4.1]: no lua54, no version/author/description declared
+-- BUG[COMPAT-4.1]: no version/author/description declared
 
 client_scripts {
     'client/*.lua' -- BUG[COMPAT-4.1]: wildcard include can load injected files

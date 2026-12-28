@@ -74,9 +74,9 @@ RegisterNetEvent('vshop:report', function(text)
     print(('[vshop] report from %d (%d chars)'):format(src, #text))
 end)
 
--- Sensitive state is server-set only, and the handler rejects client-replicated writes.
-AddStateBagChangeHandler('vshop_vip', nil, function(bagName, _, value, _, replicated)
-    if replicated then return end -- client-originated change: ignore
+-- Sensitive state is server-set only, and the handler rejects client writes.
+AddStateBagChangeHandler('vshop_vip', nil, function(bagName, _, value, writer)
+    if writer ~= 0 then return end -- written by a client: ignore
     local ply = GetPlayerFromStateBagName(bagName)
     if ply and ply > 0 and value then
         TriggerClientEvent('vshop:grantVip', ply)
