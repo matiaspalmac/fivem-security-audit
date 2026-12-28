@@ -66,7 +66,7 @@ resolves inside the code under review, not inside the skill.
 - **Distinguish CONFIRMED (code path verified) from SUSPECTED (pattern detected, context unclear).**
 - **After completing the audit, self-review: remove any finding you cannot re-confirm from the code.**
 - **Never speculate about code you have not opened.** Read the file before reporting.
-- **Escrow-protected files cannot be audited.** If a resource is escrowed (`.fxap` present, encrypted/unreadable source, or `lua54 'yes'` + vendor protection), report those files as **UNAUDITED — escrow-protected**, never as a clean pass. You can only audit unencrypted files and the manifest.
+- **Escrow-protected files cannot be audited.** If a resource is escrowed (`.fxap` present or encrypted/unreadable source), report those files as **UNAUDITED — escrow-protected**, never as a clean pass. You can only audit unencrypted files and the manifest.
 - **The same rule applies to any code you cannot actually read**: a minified NUI bundle shipped without source, precompiled Lua bytecode, a compiled .NET assembly (`.dll`) in a C# resource, or a tree too large to cover. Report it as **UNAUDITED**, name the files, and never let unread code be implied as clean. UNAUDITED is a separate line in the report, not a deduction and not a pass.
 - **State your confidence honestly at the end.** "No backdoor found" is a different claim from "clean", and on an untrusted or partly-unreadable resource it is the only one you can make.
 - **Never execute anything from the audited tree** — no `npm install`, no build scripts, no Lua/JS
@@ -223,7 +223,8 @@ Reference copy for diff: YES/NO | Repack indicators: none / [list]
 | `sv_scriptHookAllowed` | false / **true** |
 | `/players.json` private payload (`sv_playersToken`) | token set & secret / unset |
 | FXServer artifact currency | current / EOS / **EOL** |
-| txAdmin version | >= 8.1.0 / older |
+| txAdmin version | >= 8.1.3 / older |
+| Cfx resource advisories (`resource_advisories list`, compatibility 4.6b) | none / matches |
 
 ## Architecture & Code Quality (Phase 5 — quality grade, NOT the security gate)
 Grade: A–F
@@ -247,7 +248,7 @@ flag missing structure/typing/efficiency, never the absence of a specific librar
 ```
 
 Recommended server.cfg hardening. **Every convar below was verified** against the FXServer source
-(`citizenfx/fivem`, Oct 2026) or the official Cfx docs; do not add ones from memory or from
+(`citizenfx/fivem`, Dec 2026) or the official Cfx docs; do not add ones from memory or from
 third-party guides (see the Audit Rules):
 ```cfg
 # --- entity / control ---
@@ -274,6 +275,7 @@ sv_authMaxVariance 1                  # with MinTrust 5: require a license/steam
 sv_authMinTrust 5                     #   rejects IP-only identities (verified provider levels in source)
 sv_pure_verify_client_settings true
 sv_kick_players_cnl_timeout_sec 30
+# set sv_enforceSteamAuth true        # build 38004+; ONLY if bans/ACEs rely on steam: identifiers
 set sv_kick_players_cnl_consecutive_failures 2   # default 2
 
 # --- HTTP exposure (the game port is public) ---
@@ -309,7 +311,7 @@ Avoid `ensure *` in production (non-deterministic load order); keep framework + 
 
 txAdmin / operator hardening (recommend when the audit touches admin, txData, or credential handling):
 ```
-- Run txAdmin >= 8.1.0 (hardened legacy template rendering; verbose logging of admin-manager actions)
+- Run txAdmin >= 8.1.3 (validates menu targets and logger callers)
 - Admin accounts linked to Cfx.re identities with 2FA enabled on the Cfx.re account
 - Do NOT expose MySQL/MariaDB (3306) to the internet, and leave `rcon_password` unset unless RCON is
   actually used (it is UDP on the game port)

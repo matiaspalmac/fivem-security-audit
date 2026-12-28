@@ -95,7 +95,7 @@ plus the server-authoritative code paths. Different instruments, same job.
 A sample of what the current checks encode:
 
 Every convar and version floor below was verified against the FXServer source or the upstream
-repository in October 2026, not copied from a guide.
+repository in December 2026, not copied from a guide.
 
 - `sv_enableDevtools` **does not exist** — the request was closed as not planned, and every config
   guide that recommends it is giving you a no-op. The real control is `sv_devMode`.
@@ -105,7 +105,7 @@ repository in October 2026, not copied from a guide.
   server.cfg changes nothing; raising them is the actual finding.
 - `source ~= 65535` is a **client-side** check. On the server it protects nothing — the fix there is
   not registering the event as a net event at all.
-- Game events like `weaponDamageEvent` have **no platform rate limit**. A cheat sending 15,000 a second
+- Game events like `weaponDamageEvent` have **no platform rate limit** on Legacy. A cheat sending 15,000 a second
   can hang the server thread, and an expensive handler in your resource makes it worse.
 - On GTA V Enhanced, **player ids are reused** after disconnect. A `[source]` table you forgot to
   clear in `playerDropped` hands its contents, admin flags included, to the next player.
@@ -113,6 +113,11 @@ repository in October 2026, not copied from a guide.
   **another player can answer for them** — ox_lib, Qbox and ESX all fixed this class in 2026.
 - `sets` publishes a convar to the public `/info.json`; `setr` replicates it to every client's F8
   console. Tokens belong in plain `set`.
+- A state bag handler that checks `replicated` to reject clients is checking the wrong argument: it is
+  `true` for the server's own writes too. The writer is the 4th argument, `source`, and the server is 0.
+- FXServer now **refuses to start** resources with a published vulnerability, matched by folder name and
+  manifest `version`. A renamed folder or a missing version escapes the check.
+- GTA V Enhanced runs **Lua 5.5**. A script that assigns to its own `for` variable does not compile there.
 - Lua `os.execute` on a current FXServer **always returns "Permission denied"**, and since Feb 2026
   resources cannot write into each other or spawn Node child processes without a server.cfg grant.
   The attack moved to the install guide that asks you to add that grant.
@@ -131,7 +136,7 @@ repository in October 2026, not copied from a guide.
 
 ## Coverage
 
-Frameworks: ESX Legacy, QBCore, QBox (`ox_core`), ND_Core, `ox_lib`, standalone, and RedM (VORP, RSG, RedEM).
+Frameworks: ESX Legacy, QBCore, Qbox (`qbx_core`), ox_core, ND_Core, `ox_lib`, standalone, and RedM (VORP, RSG, RedEM).
 
 Builds: GTA V **Legacy and Enhanced** — the audit works out which one you are on, because several findings change meaning between them.
 
