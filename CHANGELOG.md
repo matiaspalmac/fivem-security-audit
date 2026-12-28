@@ -2,14 +2,22 @@
 
 All notable changes to `fivem-security-audit`.
 
-## [1.3.0] — 2026-10-11
+## [1.3.0] — 2026-12-28
 
 A full re-verification. Every convar, version floor and platform claim was checked against the
-FXServer source (`citizenfx/fivem`, Oct 2026), the FiveM client source, official Cfx docs, or the
+FXServer source (`citizenfx/fivem`, Dec 2026), the FiveM client source, official Cfx docs, or the
 upstream repository's releases and commits. Several claims the skill carried were wrong; they are
 listed under Fixed.
 
 ### Fixed (claims that were wrong)
+- **State bag handlers were told to check `replicated`.** It is `true` for the server's own writes
+  too, so the recommended guard rejected legitimate updates and identified nobody. The writer is the
+  4th argument, `source` (0 = server). Confirmed on live servers. The `secure_shop` fixture carried
+  the same mistake.
+- **Qbox was described as `ox_core`.** Qbox is `qbx_core`; `ox_core` is a separate framework. The
+  detection example also tested `qb-core` first, which matches on Qbox because `qbx_core` provides it.
+- **`lua54 'yes'` is no longer required.** Deprecated since June 2025; its absence is not a finding.
+- "No platform rate limit on game events" now applies to Legacy only.
 - **`source ~= 65535` was prescribed for server handlers.** Cfx documents it for client handlers
   fired by the server. On the server the protection is not net-registering the event (new 1.25).
 - **`sv_endpointPrivacy` was recommended.** It was removed in July 2026; FXServer prints "has been
@@ -42,13 +50,20 @@ listed under Fixed.
   the sandbox and moves the escalation to sandbox-grant requests in install guides.
 
 ### Added
+- **4.6b Cfx resource advisories**: FXServer warns about, then refuses to start, resources with a
+  published vulnerability. How to check, and how renamed folders or missing versions escape it.
+- Steam identifiers: `steam_webApiKey` stopped working on 2026-11-04; `sv_enforceSteamAuth`.
+- Lua 5.5 on Enhanced (read-only loop variables), the removed `__lt` fallback, plural manifest keys
+  that execute on Enhanced, resource states that differ, strict NUI callbacks by default.
+- Client-reported vehicle properties, login and character creation races, rights cached after a
+  demotion (all fixed in qbx_core 1.25.0).
 - **1.11 Callback request/response binding** — forged replies to server-to-client callbacks
   (ox_lib 3.40.0, qbx_core #754, ESX 2026 rework).
 - **1.25 Internal events exposed to the network** — txAdmin integration and framework lifecycle
   events registered as net events.
 - **1.26 Player id reuse on Enhanced** — uncleaned `[source]` state becomes privilege inheritance.
 - **Verified version floors table** — ox_inventory 2.48.0, ox_lib 3.40.0, ESX 1.16.0, qbx_core
-  1.24.0, txAdmin 8.1.0, each with the fix that set it.
+  1.25.0, five more `qbx_*`, wk_wars2x 1.3.2, txAdmin 8.1.3, each with the fix that set it.
 - Dupes and races: claim-before-yield on pickups/loot, stock reservation before hooks, re-entrant
   item use, client-chosen container ids, ESX overdraft before 1.16.0, fractional counts.
 - NaN/inf money, `source` read after a yield, table keys as mass assignment, SQLi through keys and
