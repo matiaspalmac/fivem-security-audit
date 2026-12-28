@@ -93,7 +93,7 @@ listed under Fixed.
 - Server-side coords are client-reported (plausibility over time for high-value actions), state bag
   key injection, attacker-controlled player names, format-string and pattern injection, code
   evaluated from DB/KVP, `entityCreating` poptype bypass, oxmysql debug logging bound parameters.
-- Malware: precompiled Lua bytecode (binary chunks load; no verifier; sandbox escape) M.2j, runtime
+- Malware: precompiled Lua bytecode M.2j (refused by current servers, unauditable everywhere), runtime
   convar tampering via SetConvar* as `system.console` M.6b, unrestricted StopResource, remote
   scripts/CDNs in NUI (polyfill.io family), unsandboxed server C#, txAdmin recipes as code M.14e.
 - Fixtures for funcref injection and a billboard IP grabber.

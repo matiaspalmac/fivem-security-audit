@@ -117,13 +117,13 @@ repository in December 2026, not copied from a guide.
   `true` for the server's own writes too. The writer is the 4th argument, `source`, and the server is 0.
 - FXServer now **refuses to start** resources with a published vulnerability, matched by folder name and
   manifest `version`. A renamed folder or a missing version escapes the check.
-- GTA V Enhanced runs **Lua 5.5**. A script that assigns to its own `for` variable does not compile there.
+- GTA V Enhanced runs **Lua 5.5**. A script that assigns to its `for` control variable does not compile there.
 - Lua `os.execute` on a current FXServer **always returns "Permission denied"**, and since Feb 2026
   resources cannot write into each other or spawn Node child processes without a server.cfg grant.
   The attack moved to the install guide that asks you to add that grant.
 - `add_convar_permission oxmysql read mysql_connection_string` makes every token grabber that calls
   `GetConvar` read an empty string. Almost nobody sets it.
-- Server JavaScript no longer runs on Node 16: current artifacts run all of it on a bundled Node 22,
+- Server JavaScript no longer runs on Node 16: current artifacts run all of it on a bundled Node 22 or later,
   and `node_version` is ignored server-side. The official manifest docs have not caught up.
 - `SetHttpHandler` endpoints are served on the **public game port**, alongside `/info.json`. They
   are internet-facing with no auth unless you wrote it.
